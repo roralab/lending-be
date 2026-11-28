@@ -1,0 +1,184 @@
+{
+  "comment": "Test personas of design section 9.1. The simulated eKYC in banker-api recognises a persona from a token in the uploaded file name, for example an-id-front.png -> persona 'an'. Sample images are in test-data/ekyc. Every value here is fictitious.",
+  "personas": [
+    {
+      "key": "an",
+      "faceScore": 92,
+      "amlResult": "CLEAR",
+      "creditScore": 760,
+      "overdueHistory": false,
+      "note": "Green label; a 40M loan is auto-approved",
+      "ocr": {
+        "fullName": "NGUYEN VAN AN",
+        "idNumber": "079090001234",
+        "dateOfBirth": "1990-05-12",
+        "gender": "MALE",
+        "expiryDate": "2035-05-12",
+        "address": "12 Le Loi, Ben Nghe Ward, District 1, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "binh",
+      "faceScore": 72,
+      "amlResult": "CLEAR",
+      "creditScore": 715,
+      "overdueHistory": false,
+      "note": "Yellow label (face 72); a 120M loan goes to manual review",
+      "ocr": {
+        "fullName": "TRAN THI BINH",
+        "idNumber": "079188002345",
+        "dateOfBirth": "1988-08-20",
+        "gender": "FEMALE",
+        "expiryDate": "2033-08-20",
+        "address": "45 Nguyen Trai, Ward 2, District 5, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "chi",
+      "faceScore": 45,
+      "amlResult": "CLEAR",
+      "creditScore": 690,
+      "overdueHistory": false,
+      "note": "Selfie fails (45); locked after the third failure in a day",
+      "ocr": {
+        "fullName": "LE MINH CHI",
+        "idNumber": "079195003456",
+        "dateOfBirth": "1995-02-03",
+        "gender": "FEMALE",
+        "expiryDate": "2040-02-03",
+        "address": "8 Hai Ba Trung, Tan Dinh Ward, District 1, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "dung",
+      "faceScore": 88,
+      "amlResult": "CLEAR",
+      "creditScore": 700,
+      "overdueHistory": false,
+      "note": "ID card expired -> ID_EXPIRED",
+      "ocr": {
+        "fullName": "PHAM QUOC DUNG",
+        "idNumber": "079085004567",
+        "dateOfBirth": "1985-11-30",
+        "gender": "MALE",
+        "expiryDate": "2025-03-01",
+        "address": "101 Cach Mang Thang Tam, Ward 10, District 3, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "em",
+      "faceScore": 90,
+      "amlResult": "BLACKLIST",
+      "creditScore": 720,
+      "overdueHistory": false,
+      "note": "AML blacklist -> onboarding is rejected automatically",
+      "ocr": {
+        "fullName": "HOANG VAN EM",
+        "idNumber": "079092005678",
+        "dateOfBirth": "1992-07-07",
+        "gender": "MALE",
+        "expiryDate": "2037-07-07",
+        "address": "23 Vo Van Tan, Ward 6, District 3, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "giang",
+      "faceScore": 91,
+      "amlResult": "PEP",
+      "creditScore": 780,
+      "overdueHistory": false,
+      "note": "PEP match -> red label in the KYC queue",
+      "ocr": {
+        "fullName": "VU THU GIANG",
+        "idNumber": "079080006789",
+        "dateOfBirth": "1980-04-15",
+        "gender": "FEMALE",
+        "expiryDate": "2030-04-15",
+        "address": "5 Ton Duc Thang, Ben Nghe Ward, District 1, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "ha",
+      "faceScore": 93,
+      "amlResult": "CLEAR",
+      "creditScore": 650,
+      "overdueHistory": false,
+      "note": "19 years old -> AGE_NOT_ELIGIBLE",
+      "ocr": {
+        "fullName": "DO THI HA",
+        "idNumber": "079207007890",
+        "dateOfBirth": "2007-09-01",
+        "gender": "FEMALE",
+        "expiryDate": "2032-09-01",
+        "address": "77 Phan Xich Long, Ward 2, Phu Nhuan, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "khoa",
+      "faceScore": 89,
+      "amlResult": "CLEAR",
+      "creditScore": 680,
+      "overdueHistory": true,
+      "note": "Overdue loan in the credit history -> OVERDUE_EXISTING",
+      "ocr": {
+        "fullName": "BUI DANG KHOA",
+        "idNumber": "079087008901",
+        "dateOfBirth": "1987-01-25",
+        "gender": "MALE",
+        "expiryDate": "2032-01-25",
+        "address": "300 Dien Bien Phu, Ward 17, Binh Thanh, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "lan",
+      "faceScore": 90,
+      "amlResult": "CLEAR",
+      "creditScore": 740,
+      "overdueHistory": false,
+      "note": "Apartment appraised at 2B; asks for 1.5B (LTV 75%) -> counter-offer 1.4B",
+      "appraisal": {"type": "PROPERTY", "value": 2000000000},
+      "ocr": {
+        "fullName": "DANG NGOC LAN",
+        "idNumber": "079186009012",
+        "dateOfBirth": "1986-12-12",
+        "gender": "FEMALE",
+        "expiryDate": "2036-12-12",
+        "address": "18 Nguyen Huu Canh, Ward 22, Binh Thanh, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "minh",
+      "faceScore": 87,
+      "amlResult": "CLEAR",
+      "creditScore": 720,
+      "overdueHistory": false,
+      "note": "Car appraised at 800M; asks for 480M (LTV exactly 60%) -> valid",
+      "appraisal": {"type": "CAR", "value": 800000000},
+      "ocr": {
+        "fullName": "NGO DUC MINH",
+        "idNumber": "079089010123",
+        "dateOfBirth": "1989-06-18",
+        "gender": "MALE",
+        "expiryDate": "2034-06-18",
+        "address": "9 Pham Van Dong, Hiep Binh Chanh, Thu Duc, Ho Chi Minh City"
+      }
+    },
+    {
+      "key": "nga",
+      "faceScore": 86,
+      "amlResult": "CLEAR",
+      "creditScore": 705,
+      "overdueHistory": false,
+      "note": "12-year-old car -> appraisal rejected",
+      "appraisal": {"type": "CAR", "value": 350000000, "reject": "Car is older than 10 years"},
+      "ocr": {
+        "fullName": "LY THANH NGA",
+        "idNumber": "079191011234",
+        "dateOfBirth": "1991-03-09",
+        "gender": "FEMALE",
+        "expiryDate": "2036-03-09",
+        "address": "66 Nguyen Van Linh, Tan Phong, District 7, Ho Chi Minh City"
+      }
+    }
+  ]
+}

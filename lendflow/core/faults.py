@@ -19,6 +19,10 @@ class FaultKeys:
     # Auth / OTP affordances the Test Lab can switch on.
     FIXED_OTP = "fixed-otp"
     OTP_EXPIRY_IGNORED = "otp-expiry-ignored"
+    # eKYC and upload affordances.
+    EKYC_TIMEOUT = "ekyc-timeout"
+    UPLOAD_SIZE_OFF = "upload-size-off"
+    INFECTED_UPLOAD = "infected-upload"
 
 
 class FaultRegistry:

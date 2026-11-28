@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from lendflow.core.formatting import vnd
 from lendflow.core.messages import msg
-from lendflow.domains.customer.enums import CollateralType, EmploymentType, Product
+from lendflow.domains.customer.enums import CollateralType, DocType, EmploymentType, Product
 
 PHONE = re.compile(r"^0(3|5|7|8|9)\d{8}$")
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
@@ -99,6 +99,16 @@ LOAN_PURPOSES = (
     "Debt consolidation",
     "Other",
 )
+
+
+def required_onboarding_docs(profile: dict | None) -> list[DocType]:
+    """Which onboarding documents this profile has to provide (design section 6.3)."""
+    required = [DocType.INCOME_PROOF]
+    if profile and profile.get("employmentType") == EmploymentType.SALARIED:
+        required.append(DocType.EMPLOYMENT_CONTRACT)
+    if profile and not profile.get("currentAddressSameAsId", True):
+        required.append(DocType.RESIDENCE_CONFIRMATION)
+    return required
 
 
 def validate_phone(value: str | None) -> str | None:
