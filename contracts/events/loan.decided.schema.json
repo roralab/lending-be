@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/loan.decided.schema.json",
+  "title": "loan.decided",
+  "description": "The decision on the application, by the system or by a banker.",
+  "x-topic": "lendflow.loan.v1",
+  "x-producer": "banker-api",
+  "x-consumers": [
+    "customer-api",
+    "loan-api"
+  ],
+  "type": "object",
+  "required": [
+    "applicationId",
+    "decision",
+    "approvedAmount",
+    "termMonths",
+    "annualRate"
+  ],
+  "properties": {
+    "applicationId": {
+      "type": "string"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "APPROVED",
+        "REJECTED",
+        "COUNTER_OFFERED",
+        "ESCALATED",
+        "CANCELLED"
+      ]
+    },
+    "approvedAmount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The amount decided on (a whole number of VND)"
+    },
+    "termMonths": {
+      "type": "integer",
+      "description": ""
+    },
+    "annualRate": {
+      "type": "number",
+      "description": "The rate decided on (percent per year; 16.0 means 16% a year)"
+    },
+    "disbursementFee": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Fee deducted at disbursement (a whole number of VND)"
+    },
+    "riskGrade": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "creditScore": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "approvedBy": {
+      "type": "string",
+      "description": "Username, or 'system' for an automatic decision"
+    },
+    "authorityLevel": {
+      "type": "string",
+      "enum": [
+        "OFFICER",
+        "MANAGER",
+        "SYSTEM"
+      ]
+    },
+    "reasonCode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "product": {
+      "type": "string",
+      "enum": [
+        "PL",
+        "SA",
+        "SL"
+      ]
+    },
+    "collateralId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "offerExpiresOn": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A counter-offer is answerable for 7 days"
+    },
+    "offerEmi": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "decidedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp"
+    },
+    "decidedOn": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    }
+  }
+}

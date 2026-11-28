@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ty_cache/
+
+# Local secrets and data — never commit these
+.env
+.env.*
+!.env.example
+/var/
+/storage-data/
+*.sqlite
+*.sqlite3

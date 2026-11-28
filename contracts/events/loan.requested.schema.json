@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/loan.requested.schema.json",
+  "title": "loan.requested",
+  "description": "The customer asked for a loan; a secured one carries the collateral they declared.",
+  "x-topic": "lendflow.loan.v1",
+  "x-producer": "customer-api",
+  "x-consumers": [
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "applicationId",
+    "product",
+    "amount",
+    "termMonths",
+    "purpose"
+  ],
+  "properties": {
+    "applicationId": {
+      "type": "string"
+    },
+    "product": {
+      "type": "string",
+      "enum": [
+        "PL",
+        "SA",
+        "SL"
+      ]
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "What the customer asked for (a whole number of VND)"
+    },
+    "termMonths": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 240
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "monthlyIncome": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Declared income (a whole number of VND)"
+    },
+    "existingMonthlyDebt": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Declared existing debt (a whole number of VND)"
+    },
+    "employmentType": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "persona": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "quote": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "rate",
+        "emi",
+        "fee",
+        "netAmount"
+      ],
+      "properties": {
+        "rate": {
+          "type": "number",
+          "description": "The rate quoted (percent per year; 16.0 means 16% a year)"
+        },
+        "emi": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Equal monthly instalment (a whole number of VND)"
+        },
+        "totalInterest": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Interest over the whole term (a whole number of VND)"
+        },
+        "totalPayable": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal plus interest (a whole number of VND)"
+        },
+        "fee": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Disbursement fee (a whole number of VND)"
+        },
+        "netAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What reaches the customer after the fee (a whole number of VND)"
+        },
+        "indicativeGrade": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Risk grade the quote assumed"
+        }
+      }
+    },
+    "requestedOn": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "collateral": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "collateralId",
+        "type",
+        "estimatedValue"
+      ],
+      "properties": {
+        "collateralId": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "PROPERTY",
+            "CAR"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        },
+        "estimatedValue": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "What the customer says it is worth (a whole number of VND)"
+        },
+        "ownership": {
+          "type": "string",
+          "enum": [
+            "SOLE",
+            "JOINT_SPOUSE"
+          ]
+        },
+        "manufactureYear": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "documents": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "fileName",
+              "objectPath"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "INCOME_PROOF",
+                  "EMPLOYMENT_CONTRACT",
+                  "RESIDENCE_CONFIRMATION",
+                  "LAND_USE_CERTIFICATE",
+                  "PROPERTY_PHOTOS",
+                  "VEHICLE_REGISTRATION",
+                  "VEHICLE_PHOTOS",
+                  "VEHICLE_INSURANCE",
+                  "SPOUSE_CONSENT"
+                ]
+              },
+              "fileName": {
+                "type": "string"
+              },
+              "objectPath": {
+                "type": "string",
+                "description": "Path in MinIO; the file itself never travels"
+              },
+              "contentType": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": ""
+              },
+              "size": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "afterInfoRequest": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

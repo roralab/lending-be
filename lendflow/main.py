@@ -1,0 +1,107 @@
+"""Application entry point.
+
+Assembles the modular monolith: configuration, the middleware stack (CORS, correlation, rate
+limiting, idempotency), the shared error handlers, the background event relay, and the domain
+routers. The ASGI app is exposed as ``app`` and declared as the entrypoint in ``pyproject.toml``.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from sqlmodel.ext.asyncio.session import AsyncSession as SQLModelAsyncSession
+
+from lendflow.core import businessdate
+from lendflow.core.config import get_settings
+from lendflow.core.correlation import CorrelationMiddleware
+from lendflow.core.db import create_all, dispose_engine, get_engine
+from lendflow.core.errors import install_error_handlers
+from lendflow.core.events import EventRelay
+from lendflow.core.idempotency import IdempotencyMiddleware
+from lendflow.core.ratelimit import limiter
+
+log = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    settings = get_settings()
+    logging.basicConfig(level=settings.log_level)
+
+    # In development, create tables on boot so `fastapi dev` works against a fresh database.
+    # Production relies on Alembic migrations and never auto-creates schema.
+    if not settings.is_prod:
+        await create_all()
+
+    async with SQLModelAsyncSession(get_engine(), expire_on_commit=False) as session:
+        await businessdate.init(session)
+
+    relay = EventRelay()
+    if settings.events_relay_enabled:
+        relay.start()
+    app.state.event_relay = relay
+    log.info("%s started (env=%s)", settings.service_name, settings.app_env)
+    try:
+        yield
+    finally:
+        await relay.stop()
+        await dispose_engine()
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="LendFlow API",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    app.state.limiter = limiter
+    install_error_handlers(app)
+
+    @app.exception_handler(RateLimitExceeded)
+    async def _on_rate_limited(_: Any, __: RateLimitExceeded) -> JSONResponse:
+        return JSONResponse(
+            status_code=429,
+            content={"error": {"code": "RATE_LIMITED", "message": "Too many requests. Slow down."}},
+        )
+
+    # Innermost first; CORS added last so it is the outermost layer.
+    app.add_middleware(IdempotencyMiddleware)
+    app.add_middleware(SlowAPIMiddleware)
+    app.add_middleware(CorrelationMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Correlation-Id", "Idempotent-Replay"],
+    )
+
+    @app.get("/health", tags=["health"])
+    async def health() -> dict[str, str]:
+        return {
+            "status": "ok",
+            "service": settings.service_name,
+            "businessDate": businessdate.today().isoformat(),
+        }
+
+    # Domain routers are included here as each phase lands:
+    #   app.include_router(customer.router)
+    #   app.include_router(banker.router)
+    #   app.include_router(loan.router)
+    #   app.include_router(lab.router)
+
+    return app
+
+
+app = create_app()

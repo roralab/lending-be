@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/customer.onboarding_submitted.schema.json",
+  "title": "customer.onboarding_submitted",
+  "description": "A customer finished onboarding and the case is ready for a KYC officer.",
+  "x-topic": "lendflow.customer.v1",
+  "x-producer": "customer-api",
+  "x-consumers": [
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "customerId",
+    "ocr",
+    "profile",
+    "documents"
+  ],
+  "properties": {
+    "customerId": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "ocr": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "What the simulated OCR read from the ID card",
+      "required": [
+        "fullName",
+        "idNumber",
+        "dateOfBirth",
+        "gender",
+        "expiryDate",
+        "address"
+      ],
+      "properties": {
+        "fullName": {
+          "type": "string"
+        },
+        "idNumber": {
+          "type": "string",
+          "pattern": "^[0-9]{12}$"
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        "gender": {
+          "type": "string",
+          "enum": [
+            "MALE",
+            "FEMALE"
+          ]
+        },
+        "expiryDate": {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        "address": {
+          "type": "string"
+        }
+      }
+    },
+    "manualData": {
+      "type": "boolean",
+      "description": "The data was typed, not read"
+    },
+    "faceScore": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "ekycAttempts": {
+      "type": "integer",
+      "description": "How many eKYC attempts it took"
+    },
+    "reviewFlags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "FACE_REVIEW, MANUAL_DATA, DATA_EDITED"
+    },
+    "amlResult": {
+      "type": "string",
+      "enum": [
+        "CLEAR",
+        "PEP",
+        "BLACKLIST"
+      ]
+    },
+    "persona": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Test persona, if recognised"
+    },
+    "profile": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The customer's declared circumstances",
+      "required": [
+        "employmentType",
+        "monthlyIncome",
+        "existingMonthlyDebt"
+      ],
+      "properties": {
+        "employmentType": {
+          "type": "string",
+          "enum": [
+            "SALARIED",
+            "SELF_EMPLOYED",
+            "OTHER"
+          ]
+        },
+        "occupation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        },
+        "employerName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        },
+        "monthlyIncome": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Monthly income (a whole number of VND)"
+        },
+        "existingMonthlyDebt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Existing monthly debt payments (a whole number of VND)"
+        },
+        "currentAddressSameAsId": {
+          "type": "boolean"
+        },
+        "currentAddress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        }
+      }
+    },
+    "submittedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp"
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fileName",
+          "objectPath"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "INCOME_PROOF",
+              "EMPLOYMENT_CONTRACT",
+              "RESIDENCE_CONFIRMATION",
+              "LAND_USE_CERTIFICATE",
+              "PROPERTY_PHOTOS",
+              "VEHICLE_REGISTRATION",
+              "VEHICLE_PHOTOS",
+              "VEHICLE_INSURANCE",
+              "SPOUSE_CONSENT"
+            ]
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "objectPath": {
+            "type": "string",
+            "description": "Path in MinIO; the file itself never travels"
+          },
+          "contentType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": ""
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "afterInfoRequest": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "ekycImages": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "MinIO paths of the ID photos and the selfie"
+    }
+  }
+}

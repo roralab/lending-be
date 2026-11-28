@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/loan.withdrawn.schema.json",
+  "title": "loan.withdrawn",
+  "description": "The customer withdrew the application before a decision was made.",
+  "x-topic": "lendflow.loan.v1",
+  "x-producer": "customer-api",
+  "x-consumers": [
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "withdrawnOn"
+  ],
+  "properties": {
+    "withdrawnOn": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    }
+  }
+}

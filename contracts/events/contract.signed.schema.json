@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/contract.signed.schema.json",
+  "title": "contract.signed",
+  "description": "The customer signed with an OTP; this is what allows the money to go out.",
+  "x-topic": "lendflow.contract.v1",
+  "x-producer": "customer-api",
+  "x-consumers": [
+    "loan-api"
+  ],
+  "type": "object",
+  "required": [
+    "signedAt"
+  ],
+  "properties": {
+    "signedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp"
+    },
+    "maskedOtp": {
+      "type": "string",
+      "description": "Only the last digits"
+    },
+    "ip": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "signedOn": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    }
+  }
+}

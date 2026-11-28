@@ -1,0 +1,69 @@
+[project]
+name = "lendflow-api"
+version = "0.1.0"
+description = "LendFlow backend — a FastAPI modular monolith (rewrite of the Java services)."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.115",
+    "sqlmodel>=0.0.22",
+    "greenlet>=3.1",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
+    "pydantic-settings>=2.6",
+    "pyjwt>=2.10",
+    "argon2-cffi>=23.1",
+    "slowapi>=0.1.9",
+    "jsonschema>=4.23",
+    "aiosmtplib>=3.0",
+    "boto3>=1.35",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "aiosqlite>=0.20",
+    "httpx>=0.27",
+    "asgi-lifespan>=2.1",
+    "ruff>=0.8",
+    "ty>=0.0.1a1",
+]
+
+[tool.fastapi]
+entrypoint = "lendflow.main:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["lendflow"]
+
+[tool.ruff]
+src = [".", "tests"]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "C4", "SIM", "RUF"]
+# S101 (assert) is fine in tests; keep asserts out of application code.
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"alembic/**" = ["E402"]
+# The message catalog intentionally uses en dashes, × and typographic quotes to match the
+# frontend strings byte for byte; the ambiguous-character lint does not apply here.
+"lendflow/core/messages.py" = ["RUF001"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ty.environment]
+python-version = "3.12"
+root = ["."]

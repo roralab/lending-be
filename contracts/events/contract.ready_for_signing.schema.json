@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/contract.ready_for_signing.schema.json",
+  "title": "contract.ready_for_signing",
+  "description": "The contract and its repayment plan are drawn up and waiting for the customer's signature.",
+  "x-topic": "lendflow.contract.v1",
+  "x-producer": "loan-api",
+  "x-consumers": [
+    "customer-api"
+  ],
+  "type": "object",
+  "required": [
+    "contractNo",
+    "applicationId",
+    "principal",
+    "annualRate",
+    "termMonths",
+    "signDeadline"
+  ],
+  "properties": {
+    "contractNo": {
+      "type": "string"
+    },
+    "applicationId": {
+      "type": "string"
+    },
+    "product": {
+      "type": "string",
+      "enum": [
+        "PL",
+        "SA",
+        "SL"
+      ]
+    },
+    "principal": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Amount borrowed (a whole number of VND)"
+    },
+    "annualRate": {
+      "type": "number",
+      "description": "The contractual rate (percent per year; 16.0 means 16% a year)"
+    },
+    "termMonths": {
+      "type": "integer",
+      "description": ""
+    },
+    "fee": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Disbursement fee (a whole number of VND)"
+    },
+    "netAmount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "What the customer receives (a whole number of VND)"
+    },
+    "emi": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Equal monthly instalment (a whole number of VND)"
+    },
+    "signDeadline": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "collateralId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "schedule": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "no",
+          "dueDate",
+          "principal",
+          "interest",
+          "amount"
+        ],
+        "properties": {
+          "no": {
+            "type": "integer",
+            "description": "Instalment number, starting at 1"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "ISO date, YYYY-MM-DD"
+          },
+          "principal": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Principal in this instalment (a whole number of VND)"
+          },
+          "interest": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Interest in this instalment (a whole number of VND)"
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Principal plus interest (a whole number of VND)"
+          },
+          "paidAmount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "UPCOMING",
+              "DUE",
+              "PARTIAL",
+              "PAID",
+              "OVERDUE",
+              null
+            ]
+          }
+        }
+      }
+    }
+  }
+}

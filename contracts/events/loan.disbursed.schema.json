@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/loan.disbursed.schema.json",
+  "title": "loan.disbursed",
+  "description": "The money went out after a maker and a different checker agreed.",
+  "x-topic": "lendflow.contract.v1",
+  "x-producer": "loan-api",
+  "x-consumers": [
+    "customer-api",
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "contractNo",
+    "disbursedOn",
+    "firstDueDate",
+    "balances"
+  ],
+  "properties": {
+    "contractNo": {
+      "type": "string"
+    },
+    "applicationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "disbursedOn": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "transactionRef": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "maker": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "checker": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "firstDueDate": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "netAmount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "What was paid out (a whole number of VND)"
+    },
+    "emi": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instalment (a whole number of VND)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "OVERDUE"
+      ],
+      "description": "ACTIVE normally; OVERDUE when the loan is seeded already past due"
+    },
+    "balances": {
+      "type": "object",
+      "description": "Everything A and B need to show the loan without calling C back",
+      "required": [
+        "outstandingPrincipal",
+        "totalOutstanding",
+        "overdueAmount",
+        "penaltyAccrued",
+        "overdueInterest",
+        "dpd",
+        "debtGroup"
+      ],
+      "properties": {
+        "outstandingPrincipal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal still owed (a whole number of VND)"
+        },
+        "totalOutstanding": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal, interest already due and late charges (a whole number of VND)"
+        },
+        "overdueAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Everything past its due date, plus late charges (a whole number of VND)"
+        },
+        "penaltyAccrued": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Late charges not yet paid (a whole number of VND)"
+        },
+        "overdueInterest": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Interest on instalments already past due (a whole number of VND)"
+        },
+        "lastDueDate": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "description": "ISO date, YYYY-MM-DD"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The date interest has been charged up to"
+        },
+        "dpd": {
+          "type": "integer",
+          "description": "Days past due"
+        },
+        "debtGroup": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "1 to 5, from the days past due"
+        },
+        "nextDue": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "dueDate",
+            "amount"
+          ],
+          "properties": {
+            "dueDate": {
+              "type": "string",
+              "format": "date",
+              "description": "ISO date, YYYY-MM-DD"
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "What is owed next (a whole number of VND)"
+            }
+          }
+        },
+        "schedule": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "no",
+              "dueDate",
+              "principal",
+              "interest",
+              "amount"
+            ],
+            "properties": {
+              "no": {
+                "type": "integer",
+                "description": "Instalment number, starting at 1"
+              },
+              "dueDate": {
+                "type": "string",
+                "format": "date",
+                "description": "ISO date, YYYY-MM-DD"
+              },
+              "principal": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Principal in this instalment (a whole number of VND)"
+              },
+              "interest": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Interest in this instalment (a whole number of VND)"
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Principal plus interest (a whole number of VND)"
+              },
+              "paidAmount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "UPCOMING",
+                  "DUE",
+                  "PARTIAL",
+                  "PAID",
+                  "OVERDUE",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

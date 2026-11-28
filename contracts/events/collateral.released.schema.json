@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/collateral.released.schema.json",
+  "title": "collateral.released",
+  "description": "The security interest is released after the loan closed or was settled.",
+  "x-topic": "lendflow.collateral.v1",
+  "x-producer": "loan-api",
+  "x-consumers": [
+    "customer-api",
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "collateralId",
+    "contractNo",
+    "releasedAt"
+  ],
+  "properties": {
+    "collateralId": {
+      "type": "string"
+    },
+    "contractNo": {
+      "type": "string"
+    },
+    "releasedAt": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "releasedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    }
+  }
+}

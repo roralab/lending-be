@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/loan.repayment_received.schema.json",
+  "title": "loan.repayment_received",
+  "description": "A payment was received and allocated.",
+  "x-topic": "lendflow.contract.v1",
+  "x-producer": "loan-api",
+  "x-consumers": [
+    "customer-api",
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "contractNo",
+    "amount",
+    "allocation",
+    "balances"
+  ],
+  "properties": {
+    "contractNo": {
+      "type": "string"
+    },
+    "applicationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "paymentId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "What was paid (a whole number of VND)"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "INSTALLMENT",
+        "SETTLEMENT"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "CUSTOMER",
+        "OPS"
+      ]
+    },
+    "valueDate": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "allocation": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "How a payment was split, in the order of design section 6.9",
+      "required": [
+        "penalty",
+        "overdueInterest",
+        "overduePrincipal",
+        "interest",
+        "principal"
+      ],
+      "properties": {
+        "penalty": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Late charges (a whole number of VND)"
+        },
+        "overdueInterest": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Interest on overdue instalments (a whole number of VND)"
+        },
+        "overduePrincipal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal of overdue instalments (a whole number of VND)"
+        },
+        "interest": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Interest of the instalments to come (a whole number of VND)"
+        },
+        "principal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal of the instalments to come (a whole number of VND)"
+        },
+        "fee": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Early settlement fee"
+        }
+      }
+    },
+    "status": {
+      "type": "string"
+    },
+    "emi": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instalment (a whole number of VND)"
+    },
+    "balances": {
+      "type": "object",
+      "description": "Everything A and B need to show the loan without calling C back",
+      "required": [
+        "outstandingPrincipal",
+        "totalOutstanding",
+        "overdueAmount",
+        "penaltyAccrued",
+        "overdueInterest",
+        "dpd",
+        "debtGroup"
+      ],
+      "properties": {
+        "outstandingPrincipal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal still owed (a whole number of VND)"
+        },
+        "totalOutstanding": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Principal, interest already due and late charges (a whole number of VND)"
+        },
+        "overdueAmount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Everything past its due date, plus late charges (a whole number of VND)"
+        },
+        "penaltyAccrued": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Late charges not yet paid (a whole number of VND)"
+        },
+        "overdueInterest": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Interest on instalments already past due (a whole number of VND)"
+        },
+        "lastDueDate": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "description": "ISO date, YYYY-MM-DD"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The date interest has been charged up to"
+        },
+        "dpd": {
+          "type": "integer",
+          "description": "Days past due"
+        },
+        "debtGroup": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "1 to 5, from the days past due"
+        },
+        "nextDue": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "dueDate",
+            "amount"
+          ],
+          "properties": {
+            "dueDate": {
+              "type": "string",
+              "format": "date",
+              "description": "ISO date, YYYY-MM-DD"
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "What is owed next (a whole number of VND)"
+            }
+          }
+        },
+        "schedule": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "no",
+              "dueDate",
+              "principal",
+              "interest",
+              "amount"
+            ],
+            "properties": {
+              "no": {
+                "type": "integer",
+                "description": "Instalment number, starting at 1"
+              },
+              "dueDate": {
+                "type": "string",
+                "format": "date",
+                "description": "ISO date, YYYY-MM-DD"
+              },
+              "principal": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Principal in this instalment (a whole number of VND)"
+              },
+              "interest": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Interest in this instalment (a whole number of VND)"
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Principal plus interest (a whole number of VND)"
+              },
+              "paidAmount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "UPCOMING",
+                  "DUE",
+                  "PARTIAL",
+                  "PAID",
+                  "OVERDUE",
+                  null
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

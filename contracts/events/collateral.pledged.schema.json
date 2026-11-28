@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/collateral.pledged.schema.json",
+  "title": "collateral.pledged",
+  "description": "The security interest is registered; without this a secured loan cannot be paid out.",
+  "x-topic": "lendflow.collateral.v1",
+  "x-producer": "loan-api",
+  "x-consumers": [
+    "customer-api",
+    "banker-api"
+  ],
+  "type": "object",
+  "required": [
+    "collateralId",
+    "contractNo",
+    "registrationNo",
+    "registeredAt"
+  ],
+  "properties": {
+    "collateralId": {
+      "type": "string"
+    },
+    "contractNo": {
+      "type": "string"
+    },
+    "registrationNo": {
+      "type": "string"
+    },
+    "registeredAt": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "maker": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "checker": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    }
+  }
+}

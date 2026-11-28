@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/system.business_date_changed.schema.json",
+  "title": "system.business_date_changed",
+  "description": "The Lab Console moved the business date; every service follows it and C runs end of day.",
+  "x-topic": "lendflow.system.v1",
+  "x-producer": "lab-api",
+  "x-consumers": [
+    "customer-api",
+    "banker-api",
+    "loan-api"
+  ],
+  "type": "object",
+  "required": [
+    "businessDate"
+  ],
+  "properties": {
+    "businessDate": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "previousBusinessDate": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "changedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    }
+  }
+}

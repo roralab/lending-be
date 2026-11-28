@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/customer.kyc_decided.schema.json",
+  "title": "customer.kyc_decided",
+  "description": "The KYC officer approved, refused, or asked for more documents.",
+  "x-topic": "lendflow.customer.v1",
+  "x-producer": "banker-api",
+  "x-consumers": [
+    "customer-api",
+    "loan-api"
+  ],
+  "type": "object",
+  "required": [
+    "customerId",
+    "decision"
+  ],
+  "properties": {
+    "customerId": {
+      "type": "string"
+    },
+    "caseId": {
+      "type": "string"
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "VERIFIED",
+        "REJECTED",
+        "INFO_REQUESTED"
+      ]
+    },
+    "kycLevel": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "FULL or BASIC"
+    },
+    "amlResult": {
+      "type": "string",
+      "enum": [
+        "CLEAR",
+        "PEP",
+        "BLACKLIST"
+      ]
+    },
+    "reasonCode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Required when refusing"
+    },
+    "requestedDocTypes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The officer's note, 10 to 500 characters when asking for more"
+    },
+    "decidedBy": {
+      "type": "string"
+    },
+    "decidedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 timestamp"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "GREEN",
+        "YELLOW",
+        "RED"
+      ]
+    },
+    "customerProfile": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "The customer's declared circumstances",
+      "required": [
+        "employmentType",
+        "monthlyIncome",
+        "existingMonthlyDebt"
+      ],
+      "properties": {
+        "employmentType": {
+          "type": "string",
+          "enum": [
+            "SALARIED",
+            "SELF_EMPLOYED",
+            "OTHER"
+          ]
+        },
+        "occupation": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        },
+        "employerName": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        },
+        "monthlyIncome": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Monthly income (a whole number of VND)"
+        },
+        "existingMonthlyDebt": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Existing monthly debt payments (a whole number of VND)"
+        },
+        "currentAddressSameAsId": {
+          "type": "boolean"
+        },
+        "currentAddress": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": ""
+        }
+      }
+    },
+    "ocr": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "What the simulated OCR read from the ID card",
+      "required": [
+        "fullName",
+        "idNumber",
+        "dateOfBirth",
+        "gender",
+        "expiryDate",
+        "address"
+      ],
+      "properties": {
+        "fullName": {
+          "type": "string"
+        },
+        "idNumber": {
+          "type": "string",
+          "pattern": "^[0-9]{12}$"
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        "gender": {
+          "type": "string",
+          "enum": [
+            "MALE",
+            "FEMALE"
+          ]
+        },
+        "expiryDate": {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        "address": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/collateral.appraised.schema.json",
+  "title": "collateral.appraised",
+  "description": "The appraiser valued the collateral or refused it; the value sets the highest loan.",
+  "x-topic": "lendflow.collateral.v1",
+  "x-producer": "banker-api",
+  "x-consumers": [
+    "customer-api",
+    "loan-api"
+  ],
+  "type": "object",
+  "required": [
+    "collateralId",
+    "outcome"
+  ],
+  "properties": {
+    "collateralId": {
+      "type": "string"
+    },
+    "applicationId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "appraisalId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "APPRAISED",
+        "REJECTED",
+        "EXPIRED"
+      ]
+    },
+    "value": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The appraised value (a whole number of VND)"
+    },
+    "maxLtv": {
+      "type": "integer",
+      "description": "70 for property, 60 for a car"
+    },
+    "maxAmount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The highest loan this collateral allows, rounded down to 10 million (a whole number of VND)"
+    },
+    "validUntil": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date, YYYY-MM-DD"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "6 months for property, 3 for a car"
+    },
+    "appraisedBy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "appraisedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "note": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "rejectionReason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": ""
+    },
+    "collateralType": {
+      "type": "string",
+      "enum": [
+        "PROPERTY",
+        "CAR"
+      ]
+    }
+  }
+}

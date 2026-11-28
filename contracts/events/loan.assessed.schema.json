@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/loan.assessed.schema.json",
+  "title": "loan.assessed",
+  "description": "The automatic assessment: score, grade, DTI and what the decision table made of it.",
+  "x-topic": "lendflow.loan.v1",
+  "x-producer": "banker-api",
+  "x-consumers": [
+    "customer-api"
+  ],
+  "type": "object",
+  "required": [
+    "applicationId",
+    "creditScore",
+    "riskGrade",
+    "dti",
+    "outcome"
+  ],
+  "properties": {
+    "applicationId": {
+      "type": "string"
+    },
+    "creditScore": {
+      "type": "integer",
+      "minimum": 300,
+      "maximum": 850
+    },
+    "riskGrade": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E"
+      ]
+    },
+    "dti": {
+      "type": "number",
+      "description": "Debt to income in percent, one decimal"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "AUTO_APPROVED",
+        "MANUAL_REVIEW",
+        "AUTO_REJECTED"
+      ]
+    },
+    "reasonCodes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "OVERDUE_EXISTING, LOW_SCORE, DTI_TOO_HIGH, DTI_40_50, GRADE_C_D, AMOUNT_OVER_50M, SECURED"
+    },
+    "annualRate": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "assessedOn": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "collateralId": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Set when the application has collateral"
+    },
+    "collateralStatus": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "UNDER_APPRAISAL",
+        null
+      ],
+      "description": "UNDER_APPRAISAL when this assessment opened an appraisal job"
+    }
+  }
+}

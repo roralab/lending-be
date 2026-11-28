@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lendflow.test/contracts/events/payment.initiated.schema.json",
+  "title": "payment.initiated",
+  "description": "The customer started a payment in the app; C decides how it is allocated.",
+  "x-topic": "lendflow.payment.v1",
+  "x-producer": "customer-api",
+  "x-consumers": [
+    "loan-api"
+  ],
+  "type": "object",
+  "required": [
+    "paymentId",
+    "type",
+    "amount"
+  ],
+  "properties": {
+    "paymentId": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "INSTALLMENT",
+        "SETTLEMENT"
+      ]
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "What the customer is paying (a whole number of VND)"
+    },
+    "valueDate": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date, YYYY-MM-DD"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "CUSTOMER",
+        "OPS"
+      ]
+    }
+  }
+}
