@@ -16,6 +16,9 @@ class FaultKeys:
     EMI_ROUNDING = "emi-rounding"
     SLOW_DEPENDENCY = "slow-dependency"
     POISON_MESSAGE = "poison-message"
+    # Auth / OTP affordances the Test Lab can switch on.
+    FIXED_OTP = "fixed-otp"
+    OTP_EXPIRY_IGNORED = "otp-expiry-ignored"
 
 
 class FaultRegistry:

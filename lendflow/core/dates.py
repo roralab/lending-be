@@ -7,7 +7,17 @@ the machine clock, so schedule and overdue calculations are deterministic.
 from __future__ import annotations
 
 import calendar
-from datetime import date
+from datetime import UTC, date, datetime
+
+
+def ensure_utc(moment: datetime) -> datetime:
+    """Return a timezone-aware UTC datetime, treating a naive value as already UTC.
+
+    Postgres preserves the timezone on a ``timestamptz`` column, but SQLite (used by tests) hands
+    back a naive value. Normalizing on read keeps arithmetic against ``datetime.now(UTC)`` safe on
+    both.
+    """
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def add_months(from_date: date, months: int, cap_day_of_month: int = 31) -> date:

@@ -96,7 +96,9 @@ def create_app() -> FastAPI:
         }
 
     # Domain routers are included here as each phase lands:
-    #   app.include_router(customer.router)
+    from lendflow.domains import customer
+
+    app.include_router(customer.router)
     #   app.include_router(banker.router)
     #   app.include_router(loan.router)
     #   app.include_router(lab.router)

@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession as SQLModelAsyncSession
@@ -66,13 +66,17 @@ def new_session() -> SQLModelAsyncSession:
     return SQLModelAsyncSession(get_engine(), expire_on_commit=False)
 
 
-async def get_session() -> AsyncIterator[AsyncSession]:
-    """Request-scoped session. Commits happen explicitly in services; this only cleans up."""
+async def get_session() -> AsyncIterator[SQLModelAsyncSession]:
+    """Request-scoped session. Commits happen explicitly in services; this only cleans up.
+
+    Typed as the SQLModel session so domain code can use ``session.exec(select(...))``; it is a
+    subclass of SQLAlchemy's ``AsyncSession``, so anything typed against the base still accepts it.
+    """
     async with new_session() as session:
         yield session
 
 
-SessionDep = Annotated[AsyncSession, Depends(get_session)]
+SessionDep = Annotated[SQLModelAsyncSession, Depends(get_session)]
 
 
 async def create_all() -> None:
