@@ -1,0 +1,203 @@
+# Everything that has to be true before a change reaches main, and the publish that follows once
+# it has.
+#
+# On a pull request: the checks run and the image is built and started, but nothing is published.
+# On a push to main: the same, and then the image that just passed is pushed to ECR — tagged,
+# never rebuilt, so what is published is what was proved.
+#
+# `image` waits for `check` rather than running beside it. The checks take about thirty seconds
+# and the image about two minutes; failing the cheap half first is worth more than the minute
+# that parallelism would save.
+
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REGISTRY: 537751920970.dkr.ecr.ap-southeast-2.amazonaws.com
+  ECR_REPOSITORY: lending-backend
+
+jobs:
+  # ---------------------------------------------------------------- the cheap half
+  check:
+    runs-on: ubuntu-latest
+    services:
+      # The tests run against SQLite and need none of this. Alembic does: the migrations are
+      # written for PostgreSQL, and a migration that only ever runs on SQLite proves nothing.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lendflow
+          POSTGRES_PASSWORD: lendflow
+          POSTGRES_DB: lendflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U lendflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      # Not `uv sync`: this fails if uv.lock and pyproject.toml have drifted apart, which is the
+      # version of "works on my machine" that a lockfile exists to prevent.
+      - name: The lockfile matches pyproject.toml
+        run: uv lock --check
+
+      - run: uv sync --frozen
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Formatting
+        run: uv run ruff format --check .
+
+      - name: Types
+        run: uv run ty check
+
+      - name: Tests
+        run: uv run pytest -q
+
+      # The one that is easy to leave out and expensive to leave out. The tests use SQLite and
+      # build their schema from the models, so a model can gain a column with no migration behind
+      # it and every test still passes — until the deploy, where the table does not have it.
+      #
+      # `upgrade head` proves the migrations apply to an empty PostgreSQL database in order.
+      # `check` then compares the models against the schema they produced and fails if they have
+      # drifted, which is exactly the missing migration.
+      - name: Migrations apply, and match the models
+        env:
+          DATABASE_URL: postgresql+asyncpg://lendflow:lendflow@localhost:5432/lendflow
+        run: |
+          uv run alembic upgrade head
+          uv run alembic check
+
+  # ---------------------------------------------------------------- the image
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required by the OIDC exchange that gets AWS credentials without storing any.
+      id-token: write
+    services:
+      # The application opens the database while it starts, so proving it starts needs one.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lendflow
+          POSTGRES_PASSWORD: lendflow
+          POSTGRES_DB: lendflow
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U lendflow"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The runtime stage only. The lint stage of the Dockerfile runs the same checks the job
+      # above already ran, and running them twice would cost two minutes to learn nothing.
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: lending-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            BUILD_TIME=${{ github.event.repository.updated_at }}
+
+      # Building is not starting. A Python application whose import fails, or whose production
+      # dependencies are missing something the dev ones provided, builds perfectly and then exits
+      # on the first run. --network host lets it reach the PostgreSQL service above at localhost.
+      # The image runs its own migrations, which is both how it will be deployed and a second
+      # thing worth proving. It matters here because the image sets APP_ENV=prod, and in prod the
+      # application deliberately does not create its own schema — so without this it starts
+      # against an empty database and falls over reading a table that is not there.
+      - name: It can migrate a database it has never seen
+        env:
+          DATABASE_URL: postgresql+asyncpg://lendflow:lendflow@localhost:5432/lendflow
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            lending-backend:ci alembic upgrade head
+
+      - name: It starts, and answers
+        env:
+          DATABASE_URL: postgresql+asyncpg://lendflow:lendflow@localhost:5432/lendflow
+        run: |
+          set -euo pipefail
+          docker run -d --name api --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e JWT_SECRET=ci-only-not-a-real-secret \
+            lending-backend:ci
+
+          for _ in $(seq 1 40); do
+            if curl -sf -o /dev/null http://127.0.0.1:8000/health; then break; fi
+            sleep 2
+          done
+
+          echo "GET /health:"
+          curl -sf http://127.0.0.1:8000/health | tee /tmp/health.json
+          echo
+          grep -q '"status":"ok"' /tmp/health.json
+
+          # The generated schema is what the web applications are written against, so it has to be
+          # there and has to parse.
+          curl -sf http://127.0.0.1:8000/openapi.json | python3 -c \
+            "import json,sys; d=json.load(sys.stdin); print(f'  openapi {d[\"openapi\"]}, {len(d[\"paths\"])} paths')"
+
+      - name: Say what went wrong
+        if: failure()
+        run: docker logs api --tail 150 || true
+
+      # ---------------------------------------------------------------- publish
+      #
+      # Only from main, and only after everything above passed. The image is tagged and pushed,
+      # never rebuilt, so what lands in ECR is the image that just started and answered.
+      - name: AWS credentials
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to ECR
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          NAME="$ECR_REGISTRY/$ECR_REPOSITORY"
+          docker tag lending-backend:ci "$NAME:${{ github.sha }}"
+          docker tag lending-backend:ci "$NAME:latest"
+          docker push "$NAME:${{ github.sha }}"
+          docker push "$NAME:latest"
+          echo "published $NAME:${{ github.sha }}"
+
+      - name: Stop it
+        if: always()
+        run: docker rm -f api || true

@@ -53,6 +53,14 @@ RUN uv run ruff check . \
 # ---------------------------------------------------------------------------
 FROM python:3.12-slim-bookworm AS runtime
 
+# Which commit this image was built from. Without it, an image in the registry is a mystery the
+# moment more than one has been pushed.
+ARG GIT_SHA=unknown
+ARG BUILD_TIME=unknown
+LABEL org.opencontainers.image.title="lending-backend" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.created="${BUILD_TIME}"
+
 # Run as an unprivileged user.
 RUN useradd --create-home --uid 1000 app
 
