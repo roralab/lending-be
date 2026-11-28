@@ -1,0 +1,30 @@
+# Keep the build context small and never ship secrets or local state.
+# Note: tests/ is intentionally NOT ignored — the `lint` stage runs pytest.
+.git
+.gitignore
+.venv
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.ty_cache
+.mypy_cache
+
+# Local secrets and data
+.env
+.env.*
+!.env.example
+storage-data/
+var/
+*.sqlite
+*.sqlite3
+
+# Editor / OS noise
+.idea
+.vscode
+.DS_Store
+
+# Docs/build artifacts not needed in the image
+dist/
+build/
+*.egg-info
