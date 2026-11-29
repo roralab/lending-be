@@ -12,11 +12,12 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession as SQLModelAsyncSession
 
 from lendflow.core import businessdate
@@ -27,6 +28,7 @@ from lendflow.core.errors import install_error_handlers
 from lendflow.core.events import EventRelay
 from lendflow.core.idempotency import IdempotencyMiddleware
 from lendflow.core.ratelimit import limiter
+from lendflow.domains.banker import router
 
 log = logging.getLogger(__name__)
 
@@ -94,6 +96,21 @@ def create_app() -> FastAPI:
             "service": settings.service_name,
             "businessDate": businessdate.today().isoformat(),
         }
+
+    @app.get("/ready")
+    async def readiness():
+        try:
+            async with get_engine().connect() as connection:
+                await connection.execute(text("SELECT 1"))
+
+            return {
+                "status": "ok",
+                "service": "Database connection established",
+                "businessDate": businessdate.today().isoformat(),
+            }
+
+        except Exception:
+            raise HTTPException(status_code=503, detail="Database unavailable")
 
     # Domain routers are included here as each phase lands:
     from lendflow.domains import customer, loan

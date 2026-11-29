@@ -88,12 +88,6 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
 
-      - name: Run database migrations
-        run: |
-          docker run --rm --network host \
-            -e DATABASE_URL="$DATABASE_URL" \
-            lending-backend:ci alembic upgrade head
-
       - name: Start API container
         run: |
           docker run -d --name api --network host \

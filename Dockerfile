@@ -1,19 +1,5 @@
 # syntax=docker/dockerfile:1
 
-# Multi-stage build for the LendFlow API.
-#
-#   Lint/test gate:   docker build --target lint -t lendflow-api:lint .
-#   Runtime image:    docker build -t lendflow-api:latest .
-#
-# The `lint` stage runs ruff, the formatter check, ty and pytest; a failure fails the build, so
-# it doubles as a CI gate. The default (last) stage is a lean runtime image that carries only the
-# application and its production dependencies, running as a non-root user.
-
-# ---------------------------------------------------------------------------
-# Builder: resolve and install dependencies into a self-contained virtualenv.
-# The uv image is python:3.12-slim-bookworm plus uv, so the venv it builds runs
-# unchanged on the python:3.12-slim-bookworm runtime below.
-# ---------------------------------------------------------------------------
 FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS builder
 
 ENV UV_COMPILE_BYTECODE=1 \
