@@ -96,12 +96,12 @@ def create_app() -> FastAPI:
         }
 
     # Domain routers are included here as each phase lands:
-    from lendflow.domains import customer
+    from lendflow.domains import customer, loan
     from lendflow.events import register_all
 
     app.include_router(customer.router)
+    app.include_router(loan.router)
     #   app.include_router(banker.router)
-    #   app.include_router(loan.router)
     #   app.include_router(lab.router)
 
     # In-process event handlers (the replacement for Kafka consumers).

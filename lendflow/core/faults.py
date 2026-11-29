@@ -27,6 +27,10 @@ class FaultKeys:
     GRADE_BOUNDARY = "grade-boundary"
     SECURED_RATE_FLOOR = "secured-rate-floor"
     RATE_UNIT_MISMATCH = "rate-unit-mismatch"
+    # Contract / disbursement / end-of-day affordances.
+    DPD_GROUP_BOUNDARY = "dpd-group-boundary"
+    MAKER_CHECKER_SAME = "maker-checker-same"
+    DISBURSE_BEFORE_PLEDGE = "disburse-before-pledge"
 
 
 class FaultRegistry:
