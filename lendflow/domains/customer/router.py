@@ -17,19 +17,36 @@ from lendflow.core import businessdate
 from lendflow.core.db import SessionDep
 from lendflow.core.errors import ApiException
 from lendflow.core.storage import get_object_store, verify_signature
-from lendflow.domains.customer import documents, ekyc, onboarding, registration, views
+from lendflow.domains.customer import (
+    documents,
+    drafts,
+    ekyc,
+    loans,
+    notifications,
+    onboarding,
+    registration,
+    views,
+)
 from lendflow.domains.customer.deps import CurrentCustomer
-from lendflow.domains.customer.enums import DocType
+from lendflow.domains.customer.enums import DocType, Product
 from lendflow.domains.customer.schemas import (
     ConfirmIdRequest,
     DocumentItem,
     EkycView,
+    LoanApplicationView,
+    LoanDraftInput,
+    LoanDraftView,
+    LoanRequestInput,
     ManualIdRequest,
     Me,
+    NotificationItem,
+    OfferResponseRequest,
     OnboardingView,
     OtpChallengeView,
     OtpSettingsView,
     ProfileInput,
+    Quote,
+    QuoteRequest,
     RegisterRequest,
     ResendOtpRequest,
     TokenRequest,
@@ -72,7 +89,7 @@ async def token(body: TokenRequest, session: SessionDep) -> TokenResponse:
 
 
 @router.get("/api/me")
-async def me(customer: CurrentCustomer) -> Me:
+async def me(session: SessionDep, customer: CurrentCustomer) -> Me:
     full_name = None
     if customer.id_card:
         ocr = customer.id_card.get("ocr") or {}
@@ -84,7 +101,7 @@ async def me(customer: CurrentCustomer) -> Me:
         full_name=full_name,
         onboarding_status=customer.status,
         business_date=businessdate.today().isoformat(),
-        unread_notifications=0,
+        unread_notifications=await notifications.unread_count(session, customer.id),
     )
 
 
@@ -193,3 +210,84 @@ async def serve_file(object_path: str, exp: str | None = None, sig: str | None =
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+# ---------------- loans and drafts ----------------
+# The literal `drafts` routes are declared before `/api/loans/{id}` so they are matched first.
+
+
+@router.post("/api/loans/quote")
+async def quote(body: QuoteRequest, customer: CurrentCustomer) -> Quote:
+    return loans.quote(customer, body)
+
+
+@router.get("/api/loans/drafts")
+async def list_drafts(session: SessionDep, customer: CurrentCustomer) -> list[LoanDraftView]:
+    return await drafts.list_drafts(session, customer)
+
+
+@router.get("/api/loans/drafts/{product}")
+async def get_draft(
+    product: Product, session: SessionDep, customer: CurrentCustomer
+) -> LoanDraftView | None:
+    return await drafts.find(session, customer, product)
+
+
+@router.put("/api/loans/drafts/{product}")
+async def save_draft(
+    product: Product, body: LoanDraftInput, session: SessionDep, customer: CurrentCustomer
+) -> LoanDraftView:
+    return await drafts.save(session, customer, product, body)
+
+
+@router.delete("/api/loans/drafts/{product}", status_code=status.HTTP_204_NO_CONTENT)
+async def discard_draft(product: Product, session: SessionDep, customer: CurrentCustomer) -> None:
+    await drafts.discard(session, customer, product)
+
+
+@router.get("/api/loans")
+async def list_loans(session: SessionDep, customer: CurrentCustomer) -> list[LoanApplicationView]:
+    return await loans.list_applications(session, customer)
+
+
+@router.post("/api/loans")
+async def request_loan(
+    body: LoanRequestInput, session: SessionDep, customer: CurrentCustomer
+) -> LoanApplicationView:
+    return await loans.create(session, customer, body)
+
+
+@router.get("/api/loans/{application_id}")
+async def get_loan(
+    application_id: str, session: SessionDep, customer: CurrentCustomer
+) -> LoanApplicationView:
+    return await loans.get(session, customer, application_id)
+
+
+@router.post("/api/loans/{application_id}/offer-response")
+async def respond_offer(
+    application_id: str, body: OfferResponseRequest, session: SessionDep, customer: CurrentCustomer
+) -> LoanApplicationView:
+    return await loans.respond_to_offer(session, customer, application_id, body.accept)
+
+
+@router.post("/api/loans/{application_id}/withdraw")
+async def withdraw_loan(
+    application_id: str, session: SessionDep, customer: CurrentCustomer
+) -> LoanApplicationView:
+    return await loans.withdraw(session, customer, application_id)
+
+
+# ---------------- notifications ----------------
+
+
+@router.get("/api/notifications")
+async def list_notifications(
+    session: SessionDep, customer: CurrentCustomer
+) -> list[NotificationItem]:
+    return await notifications.list_for(session, customer.id)
+
+
+@router.post("/api/notifications/read-all", status_code=status.HTTP_204_NO_CONTENT)
+async def read_all_notifications(session: SessionDep, customer: CurrentCustomer) -> None:
+    await notifications.mark_all_read(session, customer.id)

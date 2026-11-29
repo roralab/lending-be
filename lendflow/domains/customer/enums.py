@@ -49,6 +49,31 @@ class Ownership(StrEnum):
     JOINT_SPOUSE = "JOINT_SPOUSE"
 
 
+class ApplicationStatus(StrEnum):
+    """A's copy of the loan application status owned by B (design section 7.2)."""
+
+    SUBMITTED = "SUBMITTED"
+    MANUAL_REVIEW = "MANUAL_REVIEW"
+    ESCALATED = "ESCALATED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    COUNTER_OFFERED = "COUNTER_OFFERED"
+    WITHDRAWN = "WITHDRAWN"
+    CANCELLED = "CANCELLED"
+
+
+class CollateralStatus(StrEnum):
+    """Design section 7.4."""
+
+    DECLARED = "DECLARED"
+    UNDER_APPRAISAL = "UNDER_APPRAISAL"
+    APPRAISED = "APPRAISED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+    PLEDGED = "PLEDGED"
+    RELEASED = "RELEASED"
+
+
 class ScanStatus(StrEnum):
     """What the simulated malware scan made of an uploaded file."""
 

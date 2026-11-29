@@ -8,7 +8,13 @@ onboarding, loan and contract views to this module.
 from __future__ import annotations
 
 from lendflow.core.schema import ApiModel
-from lendflow.domains.customer.enums import EmploymentType, OnboardingStatus
+from lendflow.domains.customer.enums import (
+    CollateralType,
+    EmploymentType,
+    OnboardingStatus,
+    Ownership,
+    Product,
+)
 
 
 class RegisterRequest(ApiModel):
@@ -186,3 +192,168 @@ class ManualIdRequest(ApiModel):
 class ConfirmIdRequest(ApiModel):
     full_name: str | None = None
     date_of_birth: str | None = None
+
+
+# ---------------- loans ----------------
+
+
+class QuoteRequest(ApiModel):
+    product: Product | None = None
+    amount: int | None = None
+    term_months: int | None = None
+    collateral_type: CollateralType | None = None
+
+
+class Quote(ApiModel):
+    rate: float
+    emi: int
+    total_interest: int
+    total_payable: int
+    fee: int
+    net_amount: int
+    indicative_grade: str | None = None
+
+
+class Assessment(ApiModel):
+    score: int
+    grade: str
+    dti: float
+    outcome: str
+    reason_codes: list[str]
+
+
+class Decision(ApiModel):
+    amount: int
+    term_months: int
+    rate: float
+    fee: int
+    decided_at: str
+    reason_code: str | None
+    message: str | None
+
+
+class Offer(ApiModel):
+    amount: int
+    term_months: int
+    rate: float
+    emi: int
+    expires_on: str
+
+
+class HistoryEntry(ApiModel):
+    status: str
+    at: str
+    note: str | None = None
+
+
+class AppraisalView(ApiModel):
+    value: int
+    max_ltv: int
+    max_amount: int
+    valid_until: str
+    appraised_at: str
+    note: str
+
+
+class PledgeView(ApiModel):
+    registration_no: str
+    registered_at: str
+
+
+class CollateralInput(ApiModel):
+    type: CollateralType | None = None
+    description: str | None = None
+    estimated_value: int | None = None
+    ownership: Ownership | None = None
+    manufacture_year: int | None = None
+    document_ids: list[str] | None = None
+
+
+class CollateralView(ApiModel):
+    id: str
+    type: CollateralType
+    description: str
+    estimated_value: int
+    ownership: Ownership
+    manufacture_year: int | None = None
+    status: str
+    documents: list[DocumentItem]
+    appraisal: AppraisalView | None
+    rejection_reason: str | None
+    pledge: PledgeView | None
+    released_at: str | None
+
+
+class LoanRequestInput(ApiModel):
+    product: Product | None = None
+    amount: int | None = None
+    term_months: int | None = None
+    purpose: str | None = None
+    collateral: CollateralInput | None = None
+
+
+class LoanApplicationView(ApiModel):
+    id: str
+    product: Product
+    amount: int
+    term_months: int
+    purpose: str
+    status: str
+    created_at: str
+    updated_at: str
+    quote: Quote
+    assessment: Assessment | None
+    decision: Decision | None
+    offer: Offer | None
+    collateral: CollateralView | None
+    contract_no: str | None
+    history: list[HistoryEntry]
+    syncing: bool
+
+
+class OfferResponseRequest(ApiModel):
+    accept: bool = False
+
+
+# ---------------- loan drafts ----------------
+
+
+class CollateralDraftInput(ApiModel):
+    type: str | None = None
+    description: str | None = None
+    estimated_value: int | None = None
+    manufacture_year: int | None = None
+    ownership: str | None = None
+    document_ids: list[str] | None = None
+
+
+class LoanDraftInput(ApiModel):
+    amount: int | None = None
+    term_months: int | None = None
+    purpose: str | None = None
+    step: str | None = None
+    collateral: CollateralDraftInput | None = None
+
+
+class LoanDraftView(ApiModel):
+    product: Product
+    amount: int | None
+    term_months: int | None
+    purpose: str | None
+    step: str | None
+    collateral: CollateralDraftInput | None
+    started_at: str
+    updated_at: str
+    kept_until: str
+
+
+# ---------------- notifications ----------------
+
+
+class NotificationItem(ApiModel):
+    id: str
+    at: str
+    title: str
+    body: str
+    read: bool
+    link: str | None

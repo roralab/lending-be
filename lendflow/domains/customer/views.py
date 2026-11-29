@@ -13,17 +13,21 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.core import businessdate, docreason
 from lendflow.domains.customer import repo, rules
-from lendflow.domains.customer.enums import OnboardingStatus
+from lendflow.domains.customer.enums import CollateralStatus, OnboardingStatus
 from lendflow.domains.customer.schemas import (
+    CollateralView,
     DocumentItem,
     DocumentReview,
     EkycView,
     IdCardView,
+    LoanApplicationView,
     OnboardingView,
     SelfieView,
 )
+from lendflow.models.collateral import Collateral
 from lendflow.models.customer import Customer
 from lendflow.models.document import DocumentRecord
+from lendflow.models.loan import LoanRequest
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -92,4 +96,54 @@ async def onboarding_view(session: AsyncSession, customer: Customer) -> Onboardi
         submitted_at=_iso(customer.submitted_at),
         verified_at=_iso(customer.verified_at),
         syncing=customer.syncing,
+    )
+
+
+async def collateral_view(session: AsyncSession, collateral: Collateral) -> CollateralView:
+    docs = [
+        document_view(record) for record in await repo.collateral_documents(session, collateral.id)
+    ]
+    return CollateralView(
+        id=collateral.id,
+        type=collateral.type,
+        description=collateral.description,
+        estimated_value=collateral.estimated_value,
+        ownership=collateral.ownership,
+        manufacture_year=collateral.manufacture_year,
+        status=collateral.status,
+        documents=docs,
+        appraisal=collateral.appraisal,
+        rejection_reason=collateral.rejection_reason,
+        pledge=collateral.pledge,
+        released_at=collateral.released_at.isoformat() if collateral.released_at else None,
+    )
+
+
+async def application_view(session: AsyncSession, request: LoanRequest) -> LoanApplicationView:
+    collateral = None
+    if request.collateral_id:
+        row = await session.get(Collateral, request.collateral_id)
+        if row is not None:
+            collateral = await collateral_view(session, row)
+    syncing = request.syncing or (
+        collateral is not None
+        and collateral.status in (CollateralStatus.DECLARED, CollateralStatus.UNDER_APPRAISAL)
+    )
+    return LoanApplicationView(
+        id=request.id,
+        product=request.product,
+        amount=request.amount,
+        term_months=request.term_months,
+        purpose=request.purpose,
+        status=request.status,
+        created_at=request.created_at.isoformat(),
+        updated_at=request.updated_at.isoformat(),
+        quote=request.quote,
+        assessment=request.assessment,
+        decision=request.decision,
+        offer=request.offer,
+        collateral=collateral,
+        contract_no=request.contract_no,
+        history=request.history,
+        syncing=syncing,
     )

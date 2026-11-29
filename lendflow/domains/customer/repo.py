@@ -43,3 +43,15 @@ async def find_document(
     if row is None or row.customer_id != customer_id or row.deleted:
         return None
     return row
+
+
+async def collateral_documents(session: AsyncSession, collateral_id: str) -> list[DocumentRecord]:
+    rows = (
+        await session.exec(
+            select(DocumentRecord)
+            .where(DocumentRecord.collateral_id == collateral_id)
+            .where(col(DocumentRecord.deleted).is_(False))
+            .order_by(col(DocumentRecord.uploaded_at))
+        )
+    ).all()
+    return list(rows)

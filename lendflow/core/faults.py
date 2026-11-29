@@ -23,6 +23,10 @@ class FaultKeys:
     EKYC_TIMEOUT = "ekyc-timeout"
     UPLOAD_SIZE_OFF = "upload-size-off"
     INFECTED_UPLOAD = "infected-upload"
+    # Credit engine affordances.
+    GRADE_BOUNDARY = "grade-boundary"
+    SECURED_RATE_FLOOR = "secured-rate-floor"
+    RATE_UNIT_MISMATCH = "rate-unit-mismatch"
 
 
 class FaultRegistry:

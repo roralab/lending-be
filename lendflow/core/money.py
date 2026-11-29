@@ -19,6 +19,25 @@ def instalment(principal: int, annual_rate_percent: float, months: int) -> int:
     return round_up_to(raw, 1_000)
 
 
+def total_interest(
+    principal: int, annual_rate_percent: float, months: int, instalment_amount: int
+) -> int:
+    """Total interest over the whole reducing-balance schedule, given the instalment.
+
+    Interest each month is round-half-up of the balance times the monthly rate (matching Java's
+    ``Math.round``); the final month clears whatever principal remains.
+    """
+    monthly = annual_rate_percent / 100.0 / 12.0
+    balance = principal
+    interest_total = 0
+    for i in range(1, months + 1):
+        interest = math.floor(balance * monthly + 0.5)
+        principal_part = balance if i == months else min(instalment_amount - interest, balance)
+        interest_total += interest
+        balance -= principal_part
+    return interest_total
+
+
 def instalment_rounded_down(principal: int, annual_rate_percent: float, months: int) -> int:
     """Variant used by the ``emi-rounding`` fault, which rounds DOWN instead."""
     r = annual_rate_percent / 100.0 / 12.0

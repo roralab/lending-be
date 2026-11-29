@@ -1,0 +1,149 @@
+"""Everything A learns from B about a loan arrives here (design section 5, events 5 and 6).
+
+Each handler updates A's copy of the application and leaves a notification. Registered via
+``register_handlers`` so the app wires them at startup and tests re-register after a reset.
+Contract, payment and collateral events are handled in later phases.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date
+
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from lendflow.core import money, reasontext
+from lendflow.core.events import EventEnvelope, on
+from lendflow.core.events import types as event_types
+from lendflow.core.formatting import date_text, vnd
+from lendflow.domains.customer import notifications
+from lendflow.domains.customer.enums import ApplicationStatus, CollateralStatus
+from lendflow.models.collateral import Collateral
+from lendflow.models.loan import LoanRequest
+
+log = logging.getLogger(__name__)
+
+
+def register_handlers() -> None:
+    @on(event_types.LOAN_ASSESSED, name="customer-loan-assessed")
+    async def _assessed(session: AsyncSession, envelope: EventEnvelope) -> None:
+        payload = envelope.payload
+        request = await session.get(LoanRequest, payload["applicationId"])
+        if request is None:
+            return
+        request.assessment = {
+            "score": payload["creditScore"],
+            "grade": payload["riskGrade"],
+            "dti": payload["dti"],
+            "outcome": payload["outcome"],
+            "reasonCodes": payload.get("reasonCodes") or [],
+        }
+        if payload["outcome"] == "MANUAL_REVIEW":
+            request.move_to(ApplicationStatus.MANUAL_REVIEW, "Sent to a credit officer")
+            request.syncing = False
+        session.add(request)
+        if payload.get("collateralStatus") == "UNDER_APPRAISAL" and payload.get("collateralId"):
+            collateral = await session.get(Collateral, payload["collateralId"])
+            if collateral is not None and collateral.status == CollateralStatus.DECLARED:
+                collateral.status = CollateralStatus.UNDER_APPRAISAL
+                session.add(collateral)
+        await session.commit()
+
+    @on(event_types.LOAN_DECIDED, name="customer-loan-decided")
+    async def _decided(session: AsyncSession, envelope: EventEnvelope) -> None:
+        payload = envelope.payload
+        request = await session.get(LoanRequest, payload["applicationId"])
+        if request is None:
+            return
+        link = f"/app/loans/applications/{request.id}"
+        decided_at = payload.get("decidedAt")
+        decision = payload["decision"]
+
+        if decision == "APPROVED":
+            request.amount = payload["approvedAmount"]
+            request.term_months = payload["termMonths"]
+            request.decision = {
+                "amount": payload["approvedAmount"],
+                "termMonths": payload["termMonths"],
+                "rate": payload["annualRate"],
+                "fee": payload.get("disbursementFee", 0),
+                "decidedAt": decided_at,
+                "reasonCode": None,
+                "message": None,
+            }
+            request.move_to(ApplicationStatus.APPROVED, f"Approved by {payload.get('approvedBy')}")
+            request.syncing = True
+            await notifications.add(
+                session,
+                request.customer_id,
+                "Loan approved",
+                f"Your loan of {vnd(payload['approvedAmount'])} is approved. "
+                "We're preparing your contract.",
+                link,
+            )
+        elif decision == "REJECTED":
+            reason = payload.get("reasonCode") or "BANKER_DECLINED"
+            request.decision = {
+                "amount": request.amount,
+                "termMonths": request.term_months,
+                "rate": 0,
+                "fee": 0,
+                "decidedAt": decided_at,
+                "reasonCode": reason,
+                "message": reasontext.text_for(reason),
+            }
+            request.move_to(ApplicationStatus.REJECTED, "Declined")
+            request.syncing = False
+            await notifications.add(
+                session,
+                request.customer_id,
+                "Loan application not approved",
+                reasontext.text_for(reason),
+                link,
+            )
+        elif decision == "COUNTER_OFFERED":
+            emi = payload.get("offerEmi") or money.instalment(
+                payload["approvedAmount"], payload["annualRate"], payload["termMonths"]
+            )
+            request.offer = {
+                "amount": payload["approvedAmount"],
+                "termMonths": payload["termMonths"],
+                "rate": payload["annualRate"],
+                "emi": emi,
+                "expiresOn": payload.get("offerExpiresOn"),
+            }
+            amount_text = vnd(payload["approvedAmount"])
+            months = payload["termMonths"]
+            request.move_to(
+                ApplicationStatus.COUNTER_OFFERED,
+                f"Counter-offer: {amount_text} over {months} months",
+            )
+            request.syncing = False
+            expires = payload.get("offerExpiresOn")
+            by_when = date_text(date.fromisoformat(expires)) if expires else "soon"
+            await notifications.add(
+                session,
+                request.customer_id,
+                "You have a new offer",
+                f"We can offer {amount_text} over {months} months. Reply by {by_when}.",
+                link,
+            )
+        elif decision == "CANCELLED":
+            request.move_to(ApplicationStatus.CANCELLED, payload.get("reasonCode"))
+            request.syncing = False
+            if payload.get("reasonCode") == "OFFER_EXPIRED":
+                await notifications.add(
+                    session,
+                    request.customer_id,
+                    "Offer expired",
+                    f"The offer for {request.id} has expired.",
+                    link,
+                )
+        elif decision == "ESCALATED":
+            request.move_to(ApplicationStatus.ESCALATED, "Escalated to a credit manager")
+            request.syncing = False
+        else:
+            log.warning("unknown loan decision %s", decision)
+
+        session.add(request)
+        await session.commit()
