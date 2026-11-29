@@ -109,7 +109,7 @@ def create_app() -> FastAPI:
             }
 
         except Exception:
-            raise HTTPException(status_code=503, detail="Database unavailable")
+            raise HTTPException(status_code=503, detail="Database unavailable") from None
 
     # Domain routers are included here as each phase lands:
     from lendflow.domains import customer, loan
