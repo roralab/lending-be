@@ -109,5 +109,5 @@ def create_app() -> FastAPI:
 
     return app
 
-
+print("Starting LendFlow API...")
 app = create_app()
