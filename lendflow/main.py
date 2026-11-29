@@ -28,7 +28,6 @@ from lendflow.core.errors import install_error_handlers
 from lendflow.core.events import EventRelay
 from lendflow.core.idempotency import IdempotencyMiddleware
 from lendflow.core.ratelimit import limiter
-from lendflow.domains.banker import router
 
 log = logging.getLogger(__name__)
 
