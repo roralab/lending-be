@@ -17,17 +17,32 @@ concurrency:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      # The image sets APP_ENV=prod and so does not create its own schema; it needs a database to
+      # migrate and then start against. Throwaway, on this runner only.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ${{ secrets.POSTGRES_DB }}"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      # Step 1: Run lint and tests
-      - name: Run lint and tests
-        run: |
-          docker build --target lint -t lendflow-api:lint .
-
-      # Step 2: Configure AWS credentials
+      # Step 1: Configure AWS credentials
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -35,26 +50,73 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      # Step 3: Login to ECR
+      # Step 2: Login to ECR
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # Step 4: Build production image
+      # Step 3: Build production image
+      #
+      # Tagged locally only. It gets its registry tags after it has proved it runs, so there is no
+      # moment where a pushable name points at something unproven.
       - name: Build production image
-        env:
-          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $REGISTRY/$REPOSITORY:$IMAGE_TAG .
+          docker build \
+            --target runtime \
+            --build-arg "GIT_SHA=${{ github.sha }}" \
+            --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -t lending-backend:ci .
 
-      # Step 5: Push image to ECR
+      # Step 4: Prove the image can migrate a database it has never seen
+      - name: Migrate
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            lending-backend:ci alembic upgrade head
+
+      # Step 5: Prove the image starts and answers
+      - name: It starts, and answers
+        run: |
+          set -euo pipefail
+          docker run -d --name api --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e JWT_SECRET=ci-only-not-a-real-secret \
+            lending-backend:ci
+
+          for _ in $(seq 1 40); do
+            if curl -sf -o /dev/null http://127.0.0.1:8000/health; then break; fi
+            sleep 2
+          done
+
+          echo "GET /health:"
+          curl -sf http://127.0.0.1:8000/health | tee /tmp/health.json
+          echo
+          grep -q '"status":"ok"' /tmp/health.json
+
+      - name: Say what went wrong
+        if: failure()
+        run: docker logs api --tail 150 || true
+
+      # Step 6: Tag and push the image that just passed
+      #
+      # Tagged, never rebuilt, so what lands in ECR is the image that started and answered.
+      #
+      # Two tags for two jobs. The commit SHA is immutable: it is what a deploy should name, and
+      # what a rollback needs in order to mean anything. `latest` moves, and is for pulling by
+      # hand when you do not care which one you get.
       - name: Push image to ECR
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           REPOSITORY: ${{ vars.ECR_REPOSITORY }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker push $REGISTRY/$REPOSITORY:$IMAGE_TAG
+          set -euo pipefail
+          docker tag lending-backend:ci "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
+          docker tag lending-backend:ci "$REGISTRY/$REPOSITORY:latest"
+          docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
+          docker push "$REGISTRY/$REPOSITORY:latest"
+          echo "published $REGISTRY/$REPOSITORY:$IMAGE_TAG"
 
+      - name: Remove the container
+        if: always()
+        run: docker rm -f api || true

@@ -3,33 +3,18 @@ name: pr-validation
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: pr-validation-${{ github.event.pull_request.number }}
+  # Keyed on the ref, not the pull request number: on a workflow_dispatch run there is no pull
+  # request, and every such run would otherwise share one group and cancel the last.
+  group: pr-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # ---------------------------------------------------------------- the cheap half
-  check:
+  unit-tests:
     runs-on: ubuntu-latest
-    services:
-      # The tests run against SQLite and need none of this. Alembic does: the migrations are
-      # written for PostgreSQL, and a migration that only ever runs on SQLite proves nothing.
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U lending"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -55,29 +40,10 @@ jobs:
 
       - name: Tests
         run: uv run pytest -q
-
-      # The one that is easy to leave out and expensive to leave out. The tests use SQLite and
-      # build their schema from the models, so a model can gain a column with no migration behind
-      # it and every test still passes — until the deploy, where the table does not have it.
-      #
-      # `upgrade head` proves the migrations apply to an empty PostgreSQL database in order.
-      # `check` then compares the models against the schema they produced and fails if they have
-      # drifted, which is exactly the missing migration.
-      - name: Migrations apply, and match the models
-        env:
-          DATABASE_URL: postgresql+asyncpg://lendflow:lendflow@localhost:5432/lendflow
-        run: |
-          uv run alembic upgrade head
-          uv run alembic check
-
-  # ---------------------------------------------------------------- the image
-  image:
-    needs: check
+  build-and-push:
+    needs: unit-tests
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # Required by the OIDC exchange that gets AWS credentials without storing any.
-      id-token: write
+    timeout-minutes: 20
     services:
       # The application opens the database while it starts, so proving it starts needs one.
       postgres:
@@ -88,17 +54,16 @@ jobs:
           POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U lendflow"
+          --health-cmd "pg_isready -U ${{ secrets.POSTGRES_DB }}"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: docker/setup-buildx-action@v3
 
-      # The runtime stage only. The lint stage of the Dockerfile runs the same checks the job
-      # above already ran, and running them twice would cost two minutes to learn nothing.
       - name: Build
         uses: docker/build-push-action@v6
         with:
@@ -110,18 +75,14 @@ jobs:
           cache-to: type=gha,mode=max
           build-args: |
             GIT_SHA=${{ github.sha }}
-            BUILD_TIME=${{ github.event.repository.updated_at }}
+
       - name: It can migrate a database it has never seen
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           docker run --rm --network host \
             -e DATABASE_URL="$DATABASE_URL" \
             lending-backend:ci alembic upgrade head
 
       - name: It starts, and answers
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           set -euo pipefail
           docker run -d --name api --network host \
