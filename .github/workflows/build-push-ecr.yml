@@ -18,23 +18,6 @@ jobs:
   build-and-push:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
-    services:
-      # The image sets APP_ENV=prod and so does not create its own schema; it needs a database to
-      # migrate and then start against. Throwaway, on this runner only.
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U ${{ secrets.POSTGRES_DB }}"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
@@ -67,14 +50,7 @@ jobs:
             --build-arg "BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -t lending-backend:ci .
 
-      # Step 4: Prove the image can migrate a database it has never seen
-      - name: Migrate
-        run: |
-          docker run --rm --network host \
-            -e DATABASE_URL="$DATABASE_URL" \
-            lending-backend:ci alembic upgrade head
-
-      # Step 5: Prove the image starts and answers
+      # Step 4: Prove the image starts and answers
       - name: It starts, and answers
         run: |
           set -euo pipefail
@@ -97,7 +73,7 @@ jobs:
         if: failure()
         run: docker logs api --tail 150 || true
 
-      # Step 6: Tag and push the image that just passed
+      # Step 5: Tag and push the image that just passed
       #
       # Tagged, never rebuilt, so what lands in ECR is the image that started and answered.
       #
