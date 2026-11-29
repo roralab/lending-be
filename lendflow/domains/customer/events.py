@@ -8,8 +8,9 @@ Contract, payment and collateral events are handled in later phases.
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.core import money, reasontext
@@ -17,14 +18,102 @@ from lendflow.core.events import EventEnvelope, on
 from lendflow.core.events import types as event_types
 from lendflow.core.formatting import date_text, vnd
 from lendflow.domains.customer import notifications
-from lendflow.domains.customer.enums import ApplicationStatus, CollateralStatus
+from lendflow.domains.customer.enums import ApplicationStatus, CollateralStatus, OnboardingStatus
 from lendflow.models.collateral import Collateral
+from lendflow.models.customer import Customer
+from lendflow.models.document import DocumentRecord
 from lendflow.models.loan import LoanRequest
 
 log = logging.getLogger(__name__)
 
 
+async def _record_refusals(
+    session: AsyncSession, customer_id: str, refused: list[dict] | None
+) -> None:
+    if not refused:
+        return
+    by_id = {r.get("id"): r for r in refused}
+    docs = (
+        await session.exec(
+            select(DocumentRecord)
+            .where(DocumentRecord.customer_id == customer_id)
+            .where(col(DocumentRecord.deleted).is_(False))
+        )
+    ).all()
+    for doc in docs:
+        verdict = by_id.get(doc.id)
+        if verdict is None:
+            continue
+        doc.review_verdict = "REJECTED"
+        doc.review_reason = verdict.get("reasonCode") or "OTHER"
+        doc.review_note = verdict.get("note")
+        doc.reviewed_at = datetime.now(UTC)
+        session.add(doc)
+
+
 def register_handlers() -> None:
+    @on(event_types.CUSTOMER_KYC_DECIDED, name="customer-kyc-decided")
+    async def _kyc_decided(session: AsyncSession, envelope: EventEnvelope) -> None:
+        payload = envelope.payload
+        customer = await session.get(Customer, envelope.correlation.customer_id or "")
+        if customer is None:
+            return
+        customer.syncing = False
+        customer.kyc_level = payload.get("kycLevel")
+        if payload.get("amlResult"):
+            customer.aml_result = payload["amlResult"]
+        decision = payload["decision"]
+        link = "/app/onboarding/status"
+        if decision == "VERIFIED":
+            customer.status = OnboardingStatus.VERIFIED
+            customer.verified_at = datetime.now(UTC)
+            customer.info_request = None
+            await notifications.add(
+                session,
+                customer.id,
+                "Your account is verified",
+                "You can now apply for a loan.",
+                "/app/loans/apply",
+            )
+        elif decision == "REJECTED":
+            reason = payload.get("reasonCode") or "OTHER"
+            customer.status = OnboardingStatus.REJECTED
+            customer.rejection = {"reasonCode": reason, "message": reasontext.text_for(reason)}
+            await notifications.add(
+                session, customer.id, "Application not approved", reasontext.text_for(reason), link
+            )
+        elif decision == "INFO_REQUESTED":
+            customer.info_request_rounds += 1
+            customer.status = OnboardingStatus.INFO_REQUESTED
+            customer.info_request = {
+                "docTypes": payload.get("requestedDocTypes") or [],
+                "note": payload.get("note") or "",
+                "requestedAt": payload.get("decidedAt") or datetime.now(UTC).isoformat(),
+                "round": customer.info_request_rounds,
+            }
+            docs = (
+                await session.exec(
+                    select(DocumentRecord)
+                    .where(DocumentRecord.customer_id == customer.id)
+                    .where(col(DocumentRecord.deleted).is_(False))
+                )
+            ).all()
+            for doc in docs:
+                doc.after_info_request = False
+                session.add(doc)
+            await _record_refusals(session, customer.id, payload.get("refusedDocuments"))
+            await notifications.add(
+                session,
+                customer.id,
+                "More information needed",
+                "The bank needs more documents to verify your account.",
+                link,
+            )
+        else:
+            log.warning("unknown kyc decision %s", decision)
+        session.add(customer)
+        await session.commit()
+
     @on(event_types.LOAN_ASSESSED, name="customer-loan-assessed")
     async def _assessed(session: AsyncSession, envelope: EventEnvelope) -> None:
         payload = envelope.payload

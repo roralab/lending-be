@@ -1,11 +1,3 @@
-"""Async database access.
-
-One async SQLAlchemy engine for the whole monolith. Tuned for Neon serverless Postgres: TLS is
-required, and when pointed at Neon's pooled endpoint (PgBouncer in transaction mode) prepared
-statements are disabled and a NullPool is used, which is what PgBouncer transaction pooling needs.
-SQLite (via aiosqlite) is supported for tests.
-"""
-
 from __future__ import annotations
 
 from collections.abc import AsyncIterator

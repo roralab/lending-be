@@ -15,6 +15,7 @@ from lendflow.models.document import DocumentRecord
 from lendflow.models.ekyc_attempt import EkycAttempt
 from lendflow.models.idempotency import IdempotencyRecord
 from lendflow.models.ids import IdSequence
+from lendflow.models.kyc_case import KycCase
 from lendflow.models.loan import LoanRequest
 from lendflow.models.loan_draft import LoanDraft
 from lendflow.models.notification import Notification
@@ -36,6 +37,7 @@ __all__ = [
     "EodRun",
     "IdSequence",
     "IdempotencyRecord",
+    "KycCase",
     "LoanDraft",
     "LoanRequest",
     "Notification",

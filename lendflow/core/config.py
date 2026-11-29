@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # Database
-    database_url: str = "postgresql+asyncpg://lendflow:lendflow@localhost:5432/lendflow"
+    database_url: str = "postgresql+asyncpg://neondb_owner:npg_sOZMeFVbv47U@ep-small-river-bke8wigc-pooler.c-2.ap-southeast-2.aws.neon.tech/neondb"
 
     # Auth
     jwt_secret: SecretStr = SecretStr("")
@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     jwt_audience: str = "lendflow-web"
     access_token_ttl_minutes: int = 30
     refresh_token_ttl_days: int = 14
+    # Shared password for the fixed staff test directory (a development affordance).
+    staff_password: str = "Lendflow1"  # noqa: S105  (documented dev test credential, not a secret)
 
     # Business date
     business_date_initial: date | None = None

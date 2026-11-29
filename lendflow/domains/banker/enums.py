@@ -34,3 +34,20 @@ class AuthorityLevel(StrEnum):
     SYSTEM = "SYSTEM"
     OFFICER = "OFFICER"
     MANAGER = "MANAGER"
+
+
+class Priority(StrEnum):
+    GREEN = "GREEN"
+    YELLOW = "YELLOW"
+    RED = "RED"
+
+
+class CaseStatus(StrEnum):
+    PENDING = "PENDING"
+    INFO_REQUESTED = "INFO_REQUESTED"
+    DECIDED = "DECIDED"
+
+
+class DocReviewVerdict(StrEnum):
+    ACCEPTED = "ACCEPTED"
+    REJECTED = "REJECTED"
