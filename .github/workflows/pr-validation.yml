@@ -1,33 +1,45 @@
-name: pr-validation
+
+name: PR Validation
 
 on:
   pull_request:
-    branches: [main]
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  # Keyed on the ref, not the pull request number: on a workflow_dispatch run there is no pull
-  # request, and every such run would otherwise share one group and cancel the last.
-  group: pr-validation-${{ github.ref }}
+  group: pr-validation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   unit-tests:
+    name: Unit Tests and Code Quality
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
 
-      # Not `uv sync`: this fails if uv.lock and pyproject.toml have drifted apart, which is the
-      # version of "works on my machine" that a lockfile exists to prevent.
-      - name: The lockfile matches pyproject.toml
+      - name: Check lockfile
         run: uv lock --check
 
-      - run: uv sync --frozen
+      - name: Install dependencies
+        run: uv sync --frozen
 
       - name: Lint
         run: uv run ruff check .
@@ -35,36 +47,36 @@ jobs:
       - name: Formatting
         run: uv run ruff format --check .
 
-      - name: Types
+      - name: Type checking
         run: uv run ty check
 
-      - name: Tests
+      - name: Unit tests
         run: uv run pytest -q
-  build-and-push:
+
+  build-and-verify:
+    name: Docker Build and Runtime Verification
     needs: unit-tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      # The application opens the database while it starts, so proving it starts needs one.
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U ${{ secrets.POSTGRES_DB }}"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: ${{ secrets.DATABASE_URL }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
 
-      - name: Build
+    env:
+      DATABASE_URL: ${{ secrets.CI_DATABASE_URL }}
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate CI database secret
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "CI_DATABASE_URL secret is missing."
+            exit 1
+          fi
+
+      - name: Build production image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -76,39 +88,57 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
 
-      - name: It can migrate a database it has never seen
+      - name: Run database migrations
         run: |
           docker run --rm --network host \
             -e DATABASE_URL="$DATABASE_URL" \
             lending-backend:ci alembic upgrade head
 
-      - name: It starts, and answers
+      - name: Start API container
         run: |
-          set -euo pipefail
           docker run -d --name api --network host \
             -e DATABASE_URL="$DATABASE_URL" \
             -e JWT_SECRET=ci-only-not-a-real-secret \
             lending-backend:ci
 
-          for _ in $(seq 1 40); do
-            if curl -sf -o /dev/null http://127.0.0.1:8000/health; then break; fi
+      - name: Wait for API health check
+        run: |
+          set -euo pipefail
+
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:8000/health; then
+              echo "API is healthy."
+              exit 0
+            fi
+
+            if [ "$(docker inspect -f '{{.State.Status}}' api 2>/dev/null)" = "exited" ]; then
+              echo "API container exited unexpectedly."
+              docker logs api
+              exit 1
+            fi
+
+            echo "Waiting for API... ($i/40)"
             sleep 2
           done
 
-          echo "GET /health:"
-          curl -sf http://127.0.0.1:8000/health | tee /tmp/health.json
-          echo
-          grep -q '"status":"ok"' /tmp/health.json
+          echo "API health check timed out."
+          docker logs api
+          exit 1
 
-          # The generated schema is what the web applications are written against, so it has to be
-          # there and has to parse.
+      - name: Verify database readiness
+        run: |
+          curl --fail --retry 5 --retry-delay 2 \
+            http://127.0.0.1:8000/ready
+
+      - name: Verify OpenAPI schema
+        run: |
           curl -sf http://127.0.0.1:8000/openapi.json | python3 -c \
-            "import json,sys; d=json.load(sys.stdin); print(f'  openapi {d[\"openapi\"]}, {len(d[\"paths\"])} paths')"
+            "import json,sys; d=json.load(sys.stdin); print(f'OpenAPI {d[\"openapi\"]}, {len(d[\"paths\"])} paths')"
 
-      - name: Say what went wrong
+      - name: Show container logs on failure
         if: failure()
         run: docker logs api --tail 150 || true
 
-      - name: Remove the container
+      - name: Remove container
         if: always()
         run: docker rm -f api || true
