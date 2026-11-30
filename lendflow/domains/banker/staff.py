@@ -1,7 +1,7 @@
 """Staff sign-in for the banker workbench and the operations desk.
 
-The original authenticated staff through Keycloak; this monolith signs its own token natively, the
-same way customers do. The accounts are the fixed test directory of ``docs/test-accounts.md`` — a
+Staff get a natively signed JWT, the same way customers do. The accounts are the fixed test
+directory of ``docs/test-accounts.md`` — a
 development affordance, so the shared password is read from ``STAFF_PASSWORD`` (default matches the
 documented one) and nothing real is involved.
 """

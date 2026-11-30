@@ -3,7 +3,7 @@
 The LendFlow backend as a **FastAPI modular monolith** — a rewrite of the original four Java
 Spring services into one deployable Python application. One database (Neon serverless Postgres),
 native JWT authentication, and Postgres-based events (transactional outbox + in-process dispatch)
-in place of Keycloak and Kafka.
+in place of Kafka.
 
 > Rewrite in progress. **Phase 0 (foundations)** is in place: configuration, database, security,
 > errors, correlation, idempotency, rate limiting, events, storage, business date, and the finance

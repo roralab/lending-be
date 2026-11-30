@@ -1,6 +1,6 @@
 """Authentication and authorization.
 
-Native JWT (replacing Keycloak): argon2 password hashing, short-lived signed access tokens plus
+Native JWT: argon2 password hashing, short-lived signed access tokens plus
 longer-lived refresh tokens, and role dependencies. The signing algorithm is pinned on decode so
 the ``alg: none`` downgrade attack is impossible; issuer, audience and expiry are all verified.
 """

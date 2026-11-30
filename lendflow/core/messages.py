@@ -22,9 +22,6 @@ MSG: dict[str, str] = {
     "PASSWORD_MISMATCH": "Passwords do not match.",
     "TERMS_REQUIRED": "You must accept the terms and conditions to continue.",
     "INVALID_CREDENTIALS": "Mobile number or password is incorrect.",
-    "PHONE_NOT_VERIFIED": (
-        "Your mobile number isn't verified yet. Register again to get a new code."
-    ),
     # OTP
     "OTP_FORMAT": "Enter the 6-digit code.",
     "OTP_INVALID": "The code is incorrect. You have {left} attempts left.",

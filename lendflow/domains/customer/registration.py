@@ -1,8 +1,8 @@
 """Registration, mobile-number verification and sign-in (design sections 6.1 and 7.1).
 
-Ported from the Java ``RegistrationService`` + ``CustomerIdentityService``, with the Keycloak path
-removed: this monolith signs its own access tokens natively (see ``core.security``). A customer
-registers, verifies the mobile number by OTP, and then exchanges the phone + password for a token.
+The monolith signs its own JWT access tokens natively (see ``core.security``). A customer
+registers with a phone and password and can immediately exchange them for a token. Verifying the
+mobile number by OTP advances onboarding but is not required to sign in.
 """
 
 from __future__ import annotations
@@ -120,8 +120,6 @@ async def token(session: AsyncSession, request: TokenRequest) -> TokenResponse:
     customer = await _by_phone(session, (request.phone or "").strip())
     if customer is None:
         raise ApiException.code_(401, "INVALID_CREDENTIALS")
-    if customer.status == OnboardingStatus.REGISTERED:
-        raise ApiException.code_(403, "PHONE_NOT_VERIFIED")
     if customer.password_hash is None or not verify_password(
         request.password or "", customer.password_hash
     ):

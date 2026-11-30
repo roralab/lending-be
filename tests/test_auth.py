@@ -108,11 +108,12 @@ async def test_bad_code_format_is_422(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_token_before_verify_is_forbidden(client: AsyncClient):
+async def test_token_right_after_register(client: AsyncClient):
+    # Signing in needs only valid credentials; OTP verification is not a prerequisite.
     await _register(client)
     response = await client.post("/api/auth/token", json={"phone": PHONE, "password": PASSWORD})
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "PHONE_NOT_VERIFIED"
+    assert response.status_code == 200, response.text
+    assert response.json()["accessToken"]
 
 
 @pytest.mark.asyncio
