@@ -46,8 +46,10 @@ class Settings(BaseSettings):
     jwt_audience: str = "lendflow-web"
     access_token_ttl_minutes: int = 30
     refresh_token_ttl_days: int = 14
-    # Shared password for the fixed staff test directory (a development affordance).
-    staff_password: str = "Lendflow1"  # noqa: S105  (documented dev test credential, not a secret)
+    # Shared password for the fixed staff test directory. Non-secret default (empty); the real
+    # value comes from STAFF_PASSWORD. resolved_staff_password() supplies a dev fallback and
+    # fails fast in prod, so a production deploy can never silently accept the dev credential.
+    staff_password: str = ""
 
     # Business date
     business_date_initial: date | None = None
@@ -110,6 +112,18 @@ class Settings(BaseSettings):
         if self.is_prod:
             raise RuntimeError("JWT_SECRET must be set in production.")
         return _ephemeral_dev_secret()
+
+    def resolved_staff_password(self) -> str:
+        """The staff sign-in password, failing fast in prod when it is not configured.
+
+        In development it falls back to a fixed, documented test credential so the staff
+        directory works out of the box; that default must never be relied on in production.
+        """
+        if self.staff_password:
+            return self.staff_password
+        if self.is_prod:
+            raise RuntimeError("STAFF_PASSWORD must be set in production.")
+        return "Lendflow1"  # documented dev test credential, not a secret
 
 
 @lru_cache(maxsize=1)

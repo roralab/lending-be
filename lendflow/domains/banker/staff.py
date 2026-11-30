@@ -38,7 +38,7 @@ def token(request: TokenRequest) -> TokenResponse:
     settings = get_settings()
     username = (request.phone or "").strip()  # the form reuses the phone field for the username
     roles = _DIRECTORY.get(username)
-    if roles is None or (request.password or "") != settings.staff_password:
+    if roles is None or (request.password or "") != settings.resolved_staff_password():
         raise ApiException.code_(401, "INVALID_CREDENTIALS")
     access = create_access_token(
         username, roles, extra={"preferred_username": username}, settings=settings
