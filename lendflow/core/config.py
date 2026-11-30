@@ -35,8 +35,9 @@ class Settings(BaseSettings):
     service_name: str = "lendflow-api"
     log_level: str = "INFO"
 
-    # Database
-    database_url: str = "postgresql+asyncpg://neondb_owner:npg_sOZMeFVbv47U@ep-small-river-bke8wigc-pooler.c-2.ap-southeast-2.aws.neon.tech/neondb"
+    # Database. Non-secret local default; real connection strings come from the environment
+    # (DATABASE_URL) or a .env file. Never hard-code a live credential here — this repo is public.
+    database_url: str = "postgresql+asyncpg://lendflow:lendflow@localhost:5432/lendflow"
 
     # Auth
     jwt_secret: SecretStr = SecretStr("")
