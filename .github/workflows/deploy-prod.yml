@@ -1,0 +1,234 @@
+
+name: Deploy Backend to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Git commit SHA image tag to deploy"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ECS Fargate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      ECS_CLUSTER: lendflow-cluster
+      ECS_SERVICE: lendflow-api-service
+      CONTAINER_NAME: lendflow-api
+      TASK_DEFINITION_FAMILY: lendflow-api
+
+    steps:
+      - name: Validate image tag
+        shell: bash
+        run: |
+          if [[ ! "${{ inputs.image_tag }}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Invalid image tag. Expected a 40-character Git SHA."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify ECR image
+        id: image
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity \
+            --query Account --output text)
+
+          IMAGE_URI="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}:${IMAGE_TAG}"
+
+          aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$IMAGE_TAG"
+
+          echo "uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
+
+      - name: Get current ECS task definition
+        id: current
+        shell: bash
+        run: |
+          CURRENT_TD=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          if [[ -z "$CURRENT_TD" || "$CURRENT_TD" == "None" ]]; then
+            echo "Could not find current task definition."
+            exit 1
+          fi
+
+          echo "arn=$CURRENT_TD" >> "$GITHUB_OUTPUT"
+
+      - name: Create new task definition revision
+        id: taskdef
+        shell: bash
+        env:
+          CURRENT_TD: ${{ steps.current.outputs.arn }}
+          IMAGE_URI: ${{ steps.image.outputs.uri }}
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "$CURRENT_TD" \
+            --query taskDefinition \
+            --output json > current-task-definition.json
+
+          jq \
+            --arg container "$CONTAINER_NAME" \
+            --arg image "$IMAGE_URI" \
+            '
+            del(
+              .taskDefinitionArn,
+              .revision,
+              .status,
+              .requiresAttributes,
+              .compatibilities,
+              .registeredAt,
+              .registeredBy,
+              .deregisteredAt
+            )
+            | .containerDefinitions |= map(
+                if .name == $container
+                then .image = $image
+                else .
+                end
+              )
+            ' current-task-definition.json > new-task-definition.json
+
+          if ! jq -e --arg name "$CONTAINER_NAME" \
+            '.containerDefinitions | any(.name == $name)' \
+            new-task-definition.json > /dev/null; then
+            echo "Container $CONTAINER_NAME not found."
+            exit 1
+          fi
+
+          NEW_TD=$(aws ecs register-task-definition \
+            --cli-input-json file://new-task-definition.json \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+
+          echo "arn=$NEW_TD" >> "$GITHUB_OUTPUT"
+
+      - name: Update ECS service
+        shell: bash
+        env:
+          NEW_TD: ${{ steps.taskdef.outputs.arn }}
+        run: |
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$NEW_TD"
+
+      - name: Wait for ECS service stability
+        shell: bash
+        run: |
+          aws ecs wait services-stable \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE"
+
+      - name: Get new ECS task public IP
+        id: public-ip
+        shell: bash
+        env:
+          NEW_TD: ${{ steps.taskdef.outputs.arn }}
+        run: |
+          TASK_ARNS=$(aws ecs list-tasks \
+            --cluster "$ECS_CLUSTER" \
+            --service-name "$ECS_SERVICE" \
+            --desired-status RUNNING \
+            --query 'taskArns' \
+            --output text)
+
+          if [[ -z "$TASK_ARNS" || "$TASK_ARNS" == "None" ]]; then
+            echo "No running ECS tasks found."
+            exit 1
+          fi
+
+          TASKS_JSON=$(aws ecs describe-tasks \
+            --cluster "$ECS_CLUSTER" \
+            --tasks $TASK_ARNS \
+            --output json)
+
+          ENI_ID=$(echo "$TASKS_JSON" | jq -r \
+            --arg td "$NEW_TD" \
+            '
+            .tasks[]
+            | select(.taskDefinitionArn == $td)
+            | .attachments[].details[]
+            | select(.name == "networkInterfaceId")
+            | .value
+            ' | head -n 1)
+
+          if [[ -z "$ENI_ID" ]]; then
+            echo "Could not find the new task network interface."
+            exit 1
+          fi
+
+          PUBLIC_IP=$(aws ec2 describe-network-interfaces \
+            --network-interface-ids "$ENI_ID" \
+            --query 'NetworkInterfaces[0].Association.PublicIp' \
+            --output text)
+
+          if [[ -z "$PUBLIC_IP" || "$PUBLIC_IP" == "None" ]]; then
+            echo "The new ECS task has no public IP."
+            exit 1
+          fi
+
+          echo "ip=$PUBLIC_IP" >> "$GITHUB_OUTPUT"
+          echo "New ECS Public IP: $PUBLIC_IP"
+
+      - name: Update DuckDNS
+        shell: bash
+        env:
+          DUCKDNS_DOMAIN: ${{ secrets.DUCKDNS_DOMAIN }}
+          DUCKDNS_TOKEN: ${{ secrets.DUCKDNS_TOKEN }}
+          PUBLIC_IP: ${{ steps.public-ip.outputs.ip }}
+        run: |
+          RESPONSE=$(curl --silent --show-error --fail --get \
+            --data-urlencode "domains=$DUCKDNS_DOMAIN" \
+            --data-urlencode "token=$DUCKDNS_TOKEN" \
+            --data-urlencode "ip=$PUBLIC_IP" \
+            "https://www.duckdns.org/update")
+
+          if [[ "$RESPONSE" != "OK" ]]; then
+            echo "DuckDNS update failed: $RESPONSE"
+            exit 1
+          fi
+
+          echo "DuckDNS updated successfully."
+
+      - name: Deployment summary
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          PUBLIC_IP: ${{ steps.public-ip.outputs.ip }}
+          NEW_TD: ${{ steps.taskdef.outputs.arn }}
+          DUCKDNS_DOMAIN: ${{ secrets.DUCKDNS_DOMAIN }}
+        run: |
+          {
+            echo "## Production Deployment"
+            echo ""
+            echo "- Image tag: \`$IMAGE_TAG\`"
+            echo "- Task Definition: \`$NEW_TD\`"
+            echo "- Public IP: \`$PUBLIC_IP\`"
+            echo "- Backend hostname: \`https://${DUCKDNS_DOMAIN}.duckdns.org\`"
+          } >> "$GITHUB_STEP_SUMMARY"
