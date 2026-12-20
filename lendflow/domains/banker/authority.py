@@ -29,6 +29,15 @@ def can_decide(roles: list[str], amount: int, grade: str | None) -> bool:
     return False
 
 
+def requires_manager(amount: int, grade: str | None) -> bool:
+    """True when a credit officer may do nothing with the case but escalate it."""
+    return not can_decide([Roles.CREDIT_OFFICER], amount, grade)
+
+
+def may_act_on_escalated(roles: list[str]) -> bool:
+    return _is_manager(roles)
+
+
 def level_of(roles: list[str]) -> str:
     return AuthorityLevel.MANAGER if _is_manager(roles) else AuthorityLevel.OFFICER
 

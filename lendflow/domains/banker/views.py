@@ -184,5 +184,6 @@ async def application_detail(session: AsyncSession, app: BankerApplication) -> A
         credit_profile=None,
         audit_trail=None,
         max_approvable_amount=None,
-        requires_escalation=app.amount > authority.OFFICER_LIMIT,
+        requires_escalation=app.risk_grade is not None
+        and authority.requires_manager(app.amount, app.risk_grade),
     )

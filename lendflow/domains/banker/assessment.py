@@ -12,6 +12,7 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
+from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.core import businessdate, money
@@ -19,7 +20,9 @@ from lendflow.core.events import Correlation, publish
 from lendflow.core.events import types as event_types
 from lendflow.domains.banker import decision, pricing, scoring
 from lendflow.domains.banker.enums import AutoOutcome
+from lendflow.domains.loan.enums import ContractStatus
 from lendflow.models.banker_application import BankerApplication
+from lendflow.models.contract import Contract
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +59,16 @@ async def intake(
     await _assess(session, application)
 
 
+async def _has_overdue_loan(session: AsyncSession, customer_id: str) -> bool:
+    overdue = await session.exec(
+        select(Contract.contract_no)
+        .where(Contract.customer_id == customer_id)
+        .where(Contract.status == ContractStatus.OVERDUE)
+        .limit(1)
+    )
+    return overdue.first() is not None
+
+
 async def _assess(session: AsyncSession, application: BankerApplication) -> None:
     result = scoring.score(application, None)
     grade = pricing.grade_of(result.score)
@@ -72,7 +85,11 @@ async def _assess(session: AsyncSession, application: BankerApplication) -> None
     application.breakdown = result.breakdown
 
     outcome = decision.decide(
-        application.product, application.amount, grade, dti, has_overdue=False
+        application.product,
+        application.amount,
+        grade,
+        dti,
+        has_overdue=await _has_overdue_loan(session, application.customer_id),
     )
     application.auto_outcome = outcome.outcome.value
     application.reason_codes = outcome.reason_codes

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from lendflow.core.config import get_settings
 from lendflow.core.errors import ApiException
+from lendflow.core.ratelimit import record_failed_sign_in, require_sign_in_budget
 from lendflow.core.security import Roles, create_access_token
 from lendflow.domains.customer.schemas import TokenRequest, TokenResponse
 
@@ -37,8 +38,10 @@ _DIRECTORY: dict[str, list[str]] = {
 def token(request: TokenRequest) -> TokenResponse:
     settings = get_settings()
     username = (request.phone or "").strip()  # the form reuses the phone field for the username
+    require_sign_in_budget(username)
     roles = _DIRECTORY.get(username)
     if roles is None or (request.password or "") != settings.resolved_staff_password():
+        record_failed_sign_in(username)
         raise ApiException.code_(401, "INVALID_CREDENTIALS")
     access = create_access_token(
         username, roles, extra={"preferred_username": username}, settings=settings

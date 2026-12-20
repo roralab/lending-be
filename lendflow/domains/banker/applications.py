@@ -21,6 +21,7 @@ from lendflow.core.events import types as event_types
 from lendflow.domains.banker import authority, pricing
 from lendflow.domains.banker.enums import ApplicationStatus, AutoOutcome
 from lendflow.models.banker_application import BankerApplication
+from lendflow.models.kyc_case import KycCase
 
 log = logging.getLogger(__name__)
 
@@ -74,14 +75,22 @@ async def decide(
     app = await require(session, application_id)
     if app.status not in (ApplicationStatus.MANUAL_REVIEW, ApplicationStatus.ESCALATED):
         raise ApiException.invalid_transition(app.status)
-    target_amount = amount if amount is not None else app.amount
-    if decision != "REJECTED" and not authority.can_decide(roles, target_amount, app.risk_grade):
+    if app.status == ApplicationStatus.ESCALATED and not authority.may_act_on_escalated(roles):
+        raise ApiException(
+            409,
+            "AUTHORITY_EXCEEDED",
+            "This application was escalated. A credit manager has to decide it.",
+        )
+    # Every decision is measured against the amount on file, never the one in the request: above
+    # the limit an officer may only escalate, whatever the answer would have been.
+    if not authority.can_decide(roles, app.amount, app.risk_grade):
         raise ApiException(
             409,
             "AUTHORITY_EXCEEDED",
             "This amount or risk grade is above your approval limit. Escalate instead.",
             details={"officerLimit": authority.OFFICER_LIMIT, "riskGrade": app.risk_grade},
         )
+    await _require_different_officer_than_kyc(session, app, actor)
 
     if decision == "APPROVED":
         await _approve(
@@ -99,7 +108,12 @@ async def decide(
         await _reject(session, app, reason_code, note, actor, authority.level_of(roles))
     elif decision == "COUNTER_OFFERED":
         await _counter_offer(
-            session, app, target_amount, term_months or app.term_months, actor, roles
+            session,
+            app,
+            amount if amount is not None else app.amount,
+            term_months or app.term_months,
+            actor,
+            roles,
         )
     else:
         raise ApiException.validation(
@@ -147,10 +161,28 @@ async def override(
         )
     if note is None or len(note.strip()) < 10:
         raise ApiException.validation({"note": "Write a reason of at least 10 characters."})
+    await _require_different_officer_than_kyc(session, app, actor)
     rate = app.annual_rate or pricing.rate_for(app.product, pricing.Grade.D)
     await _approve(session, app, app.amount, app.term_months, rate, actor, "MANAGER")
     await session.commit()
     return app
+
+
+async def _require_different_officer_than_kyc(
+    session: AsyncSession, app: BankerApplication, actor: str
+) -> None:
+    """Whoever verified a customer may not also decide that customer's loan (design 6.7)."""
+    cases = (
+        await session.exec(select(KycCase).where(KycCase.customer_id == app.customer_id))
+    ).all()
+    for case in cases:
+        made = case.decision or {}
+        if made.get("decision") == "VERIFIED" and made.get("decidedBy") == actor:
+            raise ApiException(
+                409,
+                "SAME_OFFICER_AS_KYC",
+                "You verified this customer's onboarding, so another banker must decide the loan.",
+            )
 
 
 async def offer_responded(session: AsyncSession, application_id: str, accepted: bool) -> None:
