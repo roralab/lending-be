@@ -21,6 +21,8 @@ os.environ.setdefault("BUSINESS_DATE_INITIAL", "2026-11-15")
 os.environ.setdefault("STORAGE_MODE", "local")
 os.environ.setdefault("STORAGE_DIR", _STORAGE_DIR)
 os.environ.setdefault("OTP_MODE", "fixed")
+os.environ.setdefault("OTP_CODE", "123456")
+os.environ.setdefault("STAFF_PASSWORD", "Lendflow1")
 os.environ.setdefault("EVENTS_RELAY_ENABLED", "false")
 
 import pytest  # noqa: E402

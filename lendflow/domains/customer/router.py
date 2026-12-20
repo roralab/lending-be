@@ -105,6 +105,11 @@ async def me(session: SessionDep, customer: CurrentCustomer) -> Me:
     )
 
 
+@router.post("/api/me/phone-verification")
+async def request_phone_code(session: SessionDep, customer: CurrentCustomer) -> OtpChallengeView:
+    return await registration.request_phone_code(session, customer)
+
+
 # ---------------- onboarding, eKYC, documents ----------------
 
 
