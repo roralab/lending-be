@@ -12,9 +12,13 @@ import io
 import pytest
 from httpx import AsyncClient
 from PIL import Image
+from sqlmodel import select
 
+from lendflow.core.db import new_session
 from lendflow.core.events import dispatch_pending
 from lendflow.events import register_all
+from lendflow.models.banker_application import BankerApplication
+from lendflow.models.contract import Contract
 
 PASSWORD = "Password1"
 CODE = "123456"
@@ -253,3 +257,185 @@ async def test_credit_manager_can_approve_large_loan(client: AsyncClient):
     )
     assert decided.status_code == 200, decided.text
     assert decided.json()["summary"]["status"] == "APPROVED"
+
+
+# ---------------- who may decide what (design section 6.7) ----------------
+
+
+async def _in_review(
+    client: AsyncClient, phone: str, amount: int = 100_000_000, term: int = 60
+) -> str:
+    headers = await _verified_customer(client, phone)
+    created = await client.post(
+        "/api/loans",
+        json={"product": "PL", "amount": amount, "termMonths": term, "purpose": "Business"},
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    await _drain()
+    return created.json()["id"]
+
+
+async def _decide(client: AsyncClient, application_id: str, headers: dict, **body):
+    return await client.post(
+        f"/api/applications/{application_id}/decision", json=body, headers=headers
+    )
+
+
+async def _status(client: AsyncClient, application_id: str, headers: dict) -> str:
+    detail = await client.get(f"/api/applications/{application_id}", headers=headers)
+    return detail.json()["summary"]["status"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"decision": "APPROVED", "amount": 1},
+        {"decision": "REJECTED", "reasonCode": "BANKER_DECLINED"},
+        {"decision": "COUNTER_OFFERED", "amount": 200_000_000, "termMonths": 60},
+    ],
+)
+async def test_officer_may_only_escalate_above_the_limit(client: AsyncClient, body: dict):
+    application_id = await _in_review(client, "0900003010", amount=400_000_000)
+    officer = await _staff(client, "credit.officer1")
+
+    blocked = await _decide(client, application_id, officer, **body)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "AUTHORITY_EXCEEDED"
+    assert await _status(client, application_id, officer) == "MANUAL_REVIEW"
+
+    escalated = await client.post(
+        f"/api/applications/{application_id}/escalate", json={"note": "Too big"}, headers=officer
+    )
+    assert escalated.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_officer_limit_is_inclusive(client: AsyncClient):
+    application_id = await _in_review(client, "0900003011", amount=300_000_000)
+    officer = await _staff(client, "credit.officer1")
+    assert (await _decide(client, application_id, officer, decision="APPROVED")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_only_a_manager_decides_an_escalated_case(client: AsyncClient):
+    application_id = await _in_review(client, "0900003012")  # within the officer's own limit
+    officer = await _staff(client, "credit.officer1")
+    await client.post(
+        f"/api/applications/{application_id}/escalate", json={"note": "Please"}, headers=officer
+    )
+
+    blocked = await _decide(client, application_id, officer, decision="APPROVED")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "AUTHORITY_EXCEEDED"
+
+    manager = await _staff(client, "credit.manager1")
+    assert (await _decide(client, application_id, manager, decision="APPROVED")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_grade_d_is_flagged_for_a_manager(client: AsyncClient):
+    application_id = await _in_review(client, "0900003013")
+    async with new_session() as session:
+        application = await session.get(BankerApplication, application_id)
+        assert application is not None
+        application.risk_grade = "D"
+        session.add(application)
+        await session.commit()
+    officer = await _staff(client, "credit.officer1")
+    detail = await client.get(f"/api/applications/{application_id}", headers=officer)
+    assert detail.json()["requiresEscalation"] is True
+    blocked = await _decide(client, application_id, officer, decision="APPROVED")
+    assert blocked.json()["error"]["code"] == "AUTHORITY_EXCEEDED"
+
+
+@pytest.mark.asyncio
+async def test_kyc_verifier_cannot_decide_the_same_customers_loan(client: AsyncClient):
+    admin = await _staff(client, "admin")  # holds both roles
+    headers = await _submit_onboarding(client, "0900003014")
+    await _drain()
+    case = await _one_kyc_case(client, admin)
+    await client.post(
+        f"/api/kyc-cases/{case['id']}/decision", json={"decision": "VERIFIED"}, headers=admin
+    )
+    await _drain()
+
+    # Refused by the table on debt-to-income, so the override path is covered as well.
+    refused = await client.post(
+        "/api/loans",
+        json={"product": "PL", "amount": 500_000_000, "termMonths": 6, "purpose": "Business"},
+        headers=headers,
+    )
+    await _drain()
+    override = f"/api/applications/{refused.json()['id']}/override"
+    note = {"note": "Has other income sources"}
+    blocked = await client.post(override, json=note, headers=admin)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "SAME_OFFICER_AS_KYC"
+
+    review = await client.post(
+        "/api/loans",
+        json={"product": "PL", "amount": 100_000_000, "termMonths": 60, "purpose": "Business"},
+        headers=headers,
+    )
+    await _drain()
+    blocked = await _decide(client, review.json()["id"], admin, decision="APPROVED")
+    assert blocked.json()["error"]["code"] == "SAME_OFFICER_AS_KYC"
+
+    manager = await _staff(client, "credit.manager1")
+    assert (await client.post(override, json=note, headers=manager)).status_code == 200
+    decided = await _decide(client, review.json()["id"], manager, decision="APPROVED")
+    assert decided.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_overdue_customer_is_refused_and_nobody_can_override(client: AsyncClient):
+    headers = await _verified_customer(client, "0900003015")
+    small = {"product": "PL", "amount": 40_000_000, "termMonths": 12, "purpose": "Business"}
+    await client.post("/api/loans", json=small, headers=headers)  # approved automatically
+    await _drain()
+    async with new_session() as session:
+        contract = (await session.exec(select(Contract))).one()
+        contract.status = "OVERDUE"
+        session.add(contract)
+        await session.commit()
+
+    again = await client.post("/api/loans", json=small, headers=headers)
+    await _drain()
+    manager = await _staff(client, "credit.manager1")
+    detail = await client.get(f"/api/applications/{again.json()['id']}", headers=manager)
+    assert detail.json()["summary"]["status"] == "REJECTED"
+    assert detail.json()["summary"]["reasonCodes"] == ["OVERDUE_EXISTING"]
+
+    blocked = await client.post(
+        f"/api/applications/{again.json()['id']}/override",
+        json={"note": "Promised to pay tomorrow"},
+        headers=manager,
+    )
+    assert blocked.json()["error"]["code"] == "OVERRIDE_NOT_ALLOWED"
+
+
+@pytest.mark.asyncio
+async def test_failed_sign_ins_are_limited_per_account(client: AsyncClient):
+    for attempt in range(10):
+        bad = await client.post(
+            "/api/staff/token",
+            json={"phone": "admin", "password": "nope"},
+            headers={"X-Forwarded-For": f"10.0.0.{attempt}"},  # must not buy more guesses
+        )
+        assert bad.status_code == 401
+    right = {"phone": "admin", "password": STAFF_PASSWORD}
+    blocked = await client.post("/api/staff/token", json=right)
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "RATE_LIMITED"
+
+    for _ in range(15):  # another account is untouched, and success is never counted
+        await _staff(client, "kyc.officer1")
+
+
+@pytest.mark.asyncio
+async def test_failed_customer_sign_ins_are_limited(client: AsyncClient):
+    body = {"phone": "0900003016", "password": "Wrong-1234"}
+    codes = [(await client.post("/api/auth/token", json=body)).status_code for _ in range(11)]
+    assert codes == [401] * 10 + [429]

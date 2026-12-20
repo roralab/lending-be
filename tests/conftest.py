@@ -29,6 +29,7 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 
 from lendflow.core import businessdate, db, storage  # noqa: E402
 from lendflow.core.events import dispatcher  # noqa: E402
+from lendflow.core.ratelimit import limiter  # noqa: E402
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -38,6 +39,7 @@ async def fresh_state():
     businessdate._reset_cache_for_tests()
     storage._reset_store_for_tests()
     dispatcher.clear_handlers()
+    limiter.reset()
 
     await db.create_all()
     async with db.new_session() as session:

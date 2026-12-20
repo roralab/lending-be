@@ -17,6 +17,7 @@ from lendflow.core.config import get_settings
 from lendflow.core.errors import ApiException
 from lendflow.core.ids import next_id
 from lendflow.core.messages import msg
+from lendflow.core.ratelimit import record_failed_sign_in, require_sign_in_budget
 from lendflow.core.security import Roles, create_access_token, hash_password, verify_password
 from lendflow.domains.customer import otp, rules
 from lendflow.domains.customer.enums import OnboardingStatus, OtpPurpose
@@ -117,12 +118,15 @@ def otp_settings() -> OtpSettingsView:
 
 async def token(session: AsyncSession, request: TokenRequest) -> TokenResponse:
     settings = get_settings()
-    customer = await _by_phone(session, (request.phone or "").strip())
-    if customer is None:
-        raise ApiException.code_(401, "INVALID_CREDENTIALS")
-    if customer.password_hash is None or not verify_password(
-        request.password or "", customer.password_hash
+    phone = (request.phone or "").strip()
+    require_sign_in_budget(phone)
+    customer = await _by_phone(session, phone)
+    if (
+        customer is None
+        or customer.password_hash is None
+        or not verify_password(request.password or "", customer.password_hash)
     ):
+        record_failed_sign_in(phone)
         raise ApiException.code_(401, "INVALID_CREDENTIALS")
 
     access = create_access_token(
