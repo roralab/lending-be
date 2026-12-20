@@ -79,6 +79,9 @@ class Settings(BaseSettings):
 
     # Events
     events_relay_enabled: bool = True
+    # The relay runs when an event is committed. This is only its safety-net poll, and every poll
+    # wakes a suspended Neon database, so keep it well above Neon's 5 minute suspend delay.
+    events_idle_poll_seconds: float = Field(default=3600, gt=0)
 
     # Test lab
     test_lab_enabled: bool = True

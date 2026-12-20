@@ -1,8 +1,8 @@
 """Writes an event into the outbox inside the caller's transaction.
 
 Nothing is dispatched until that transaction commits, so an event is never visible for a change
-that rolled back, and never lost for a change that committed. Ported from the Java
-`outbox/EventPublisher`.
+that rolled back, and never lost for a change that committed. The commit itself wakes the relay.
+Ported from the Java `outbox/EventPublisher`.
 """
 
 from __future__ import annotations
@@ -11,16 +11,29 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from lendflow.core import businessdate
 from lendflow.core.config import get_settings
 from lendflow.core.events import schemas, types
+from lendflow.core.events.dispatcher import notify
 from lendflow.core.events.envelope import Correlation, EventEnvelope
 from lendflow.core.faults import FaultKeys, faults
 from lendflow.models.outbox import OutboxEntry
 
 log = logging.getLogger(__name__)
+
+# Marks a session whose open transaction has written to the outbox.
+_PUBLISHED = "lendflow.outbox_published"
+
+
+@event.listens_for(Session, "after_commit")
+def _wake_relay(session: Session) -> None:
+    # Also fires when a savepoint is released, which makes nothing visible to the relay yet.
+    if not session.in_nested_transaction() and session.info.pop(_PUBLISHED, False):
+        notify()
 
 
 async def publish(
@@ -56,6 +69,7 @@ async def publish(
             publish_after=publish_after,
         )
     )
+    session.info[_PUBLISHED] = True
     log.info(
         "event queued type=%s eventId=%s customerId=%s applicationId=%s contractNo=%s",
         event_type,
