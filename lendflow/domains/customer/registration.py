@@ -105,6 +105,26 @@ async def resend(session: AsyncSession, challenge_id: str) -> OtpChallengeView:
     return otp.view(challenge)
 
 
+async def request_phone_code(session: AsyncSession, customer: Customer) -> OtpChallengeView:
+    """A code for a signed-in customer who left registration before verifying their number.
+
+    Carries on with the challenge they already have, so asking here does not get around the limits
+    on how often a code is sent or guessed.
+    """
+    if customer.status != OnboardingStatus.REGISTERED:
+        raise ApiException.conflict("INVALID_TRANSITION")
+    challenge = await otp.open_challenge(session, OtpPurpose.REGISTER, customer.id)
+    if challenge is None:
+        challenge = await otp.create(
+            session, OtpPurpose.REGISTER, customer.id, customer.phone, customer.email
+        )
+    elif otp.resend_wait_seconds(challenge) <= 0:
+        await otp.resend(session, challenge, customer.email)
+    # Otherwise a code went out moments ago and still works: show them where to enter it.
+    await session.commit()
+    return otp.view(challenge)
+
+
 async def challenge_state(session: AsyncSession, challenge_id: str) -> OtpChallengeView:
     challenge = await session.get(OtpChallenge, challenge_id)
     if challenge is None:

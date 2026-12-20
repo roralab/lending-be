@@ -113,6 +113,25 @@ async def create(
     return challenge
 
 
+async def open_challenge(
+    session: AsyncSession, purpose: OtpPurpose, subject: str
+) -> OtpChallenge | None:
+    """The unused challenge for a subject, if there is one; ``create`` never leaves two."""
+    return (
+        await session.exec(
+            select(OtpChallenge)
+            .where(OtpChallenge.subject == subject)
+            .where(OtpChallenge.purpose == purpose)
+            .where(col(OtpChallenge.used).is_(False))
+        )
+    ).first()
+
+
+def resend_wait_seconds(challenge: OtpChallenge) -> int:
+    allowed_at = ensure_utc(challenge.sent_at) + timedelta(seconds=rules.OTP_RESEND_AFTER_SECONDS)
+    return int((allowed_at - datetime.now(UTC)).total_seconds())
+
+
 async def resend(session: AsyncSession, challenge: OtpChallenge, email: str) -> None:
     settings = get_settings()
     now = datetime.now(UTC)
@@ -120,11 +139,7 @@ async def resend(session: AsyncSession, challenge: OtpChallenge, email: str) -> 
         raise ApiException(
             423, "OTP_LOCKED", msg("OTP_LOCKED", until=clock(ensure_utc(challenge.locked_until)))
         )
-    wait = int(
-        (
-            ensure_utc(challenge.sent_at) + timedelta(seconds=rules.OTP_RESEND_AFTER_SECONDS) - now
-        ).total_seconds()
-    )
+    wait = resend_wait_seconds(challenge)
     if wait > 0:
         raise ApiException(
             429,
@@ -202,16 +217,7 @@ def view(challenge: OtpChallenge, settings: Settings | None = None) -> OtpChalle
     now = datetime.now(UTC)
     recent = len(_recent_sends(challenge, now))
     expires_in = max(0, int((ensure_utc(challenge.expires_at) - now).total_seconds()))
-    resend_in = max(
-        0,
-        int(
-            (
-                ensure_utc(challenge.sent_at)
-                + timedelta(seconds=rules.OTP_RESEND_AFTER_SECONDS)
-                - now
-            ).total_seconds()
-        ),
-    )
+    resend_in = max(0, resend_wait_seconds(challenge))
     return OtpChallengeView(
         challenge_id=challenge.id,
         masked_phone=mask_phone(challenge.phone),
