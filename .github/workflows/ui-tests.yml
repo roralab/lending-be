@@ -17,14 +17,9 @@ concurrency:
 
 jobs:
   ui-tests:
-    name: ${{ matrix.suite }}
+    name: Smoke, then regression
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # The tags in the test titles of lendflow-automation.
-        suite: [SMOKE, REGRESSION]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,6 +39,5 @@ jobs:
         with:
           backend: backend
           frontend: frontend
-          suite: ${{ matrix.suite }}
-          title: '${{ matrix.suite }} tests, lending-be main'
+          title: lending-be main
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
