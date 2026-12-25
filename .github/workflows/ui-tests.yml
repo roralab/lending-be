@@ -1,0 +1,51 @@
+name: UI Tests
+
+# After every merge: the code now on main of both repositories, built and started together. It says
+# whether main works, not whether the deployed application does.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-tests
+  cancel-in-progress: true
+
+jobs:
+  ui-tests:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The tags in the test titles of lendflow-automation.
+        suite: [SMOKE, REGRESSION]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: backend
+
+      - uses: actions/checkout@v4
+        with:
+          repository: roralab/lending-fe
+          path: frontend
+
+      # A private repository, so it needs a token that can read it.
+      - uses: actions/checkout@v4
+        with:
+          repository: roralab/lendflow-automation
+          token: ${{ secrets.AUTOMATION_READ_TOKEN }}
+          path: automation
+
+      - uses: ./automation/.github/actions/ui-tests
+        with:
+          backend: backend
+          frontend: frontend
+          suite: ${{ matrix.suite }}
+          title: '${{ matrix.suite }} tests, lending-be main'
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
