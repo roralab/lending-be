@@ -35,11 +35,9 @@ jobs:
           repository: roralab/lending-fe
           path: frontend
 
-      # A private repository, so it needs a token that can read it.
       - uses: actions/checkout@v4
         with:
           repository: roralab/lendflow-automation
-          token: ${{ secrets.AUTOMATION_READ_TOKEN }}
           path: automation
 
       - uses: ./automation/.github/actions/ui-tests
