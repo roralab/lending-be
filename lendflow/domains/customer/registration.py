@@ -62,12 +62,15 @@ async def register(session: AsyncSession, request: RegisterRequest) -> OtpChalle
             409, "PHONE_TAKEN", msg("PHONE_TAKEN"), fields={"phone": msg("PHONE_TAKEN")}
         )
 
+    # Hashing is slow on purpose, so it comes before next_id: the id counter stays locked from there
+    # until the commit, and every other registration waits for it.
+    password_hash = hash_password(request.password or "")
     customer = existing or Customer(
         id=await next_id(session, "CUS"), phone=phone, email=email, created_at=datetime.now(UTC)
     )
     customer.phone = phone
     customer.email = email
-    customer.password_hash = hash_password(request.password or "")
+    customer.password_hash = password_hash
     customer.status = OnboardingStatus.REGISTERED
     session.add(customer)
 
