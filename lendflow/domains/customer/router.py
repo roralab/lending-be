@@ -105,6 +105,11 @@ async def me(session: SessionDep, customer: CurrentCustomer) -> Me:
     )
 
 
+@router.delete("/api/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(session: SessionDep, customer: CurrentCustomer) -> None:
+    await registration.delete_account(session, customer)
+
+
 @router.post("/api/me/phone-verification")
 async def request_phone_code(session: SessionDep, customer: CurrentCustomer) -> OtpChallengeView:
     return await registration.request_phone_code(session, customer)

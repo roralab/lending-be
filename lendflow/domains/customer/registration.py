@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 
-from sqlmodel import select
+from sqlmodel import col, delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.core.config import get_settings
@@ -31,6 +31,9 @@ from lendflow.domains.customer.schemas import (
     VerifyOtpResponse,
 )
 from lendflow.models.customer import Customer
+from lendflow.models.ekyc_attempt import EkycAttempt
+from lendflow.models.loan_draft import LoanDraft
+from lendflow.models.notification import Notification
 from lendflow.models.otp import OtpChallenge
 
 log = logging.getLogger(__name__)
@@ -159,3 +162,24 @@ async def token(session: AsyncSession, request: TokenRequest) -> TokenResponse:
         settings=settings,
     )
     return TokenResponse(access_token=access, expires_in=settings.access_token_ttl_minutes * 60)
+
+
+async def delete_account(session: AsyncSession, customer: Customer) -> None:
+    """Remove a customer who has not started the identity check, and everything kept about them.
+
+    From the first eKYC attempt on, the account stays: its attempts count towards a daily limit
+    that registering again must not reset, and the bank may already be reviewing it.
+    """
+    attempted = (
+        await session.exec(select(EkycAttempt.id).where(EkycAttempt.customer_id == customer.id))
+    ).first()
+    before_ekyc = customer.status in (OnboardingStatus.REGISTERED, OnboardingStatus.PHONE_VERIFIED)
+    if attempted is not None or not before_ekyc:
+        raise ApiException.invalid_transition(customer.status)
+
+    await session.exec(delete(OtpChallenge).where(col(OtpChallenge.subject) == customer.id))
+    await session.exec(delete(LoanDraft).where(col(LoanDraft.customer_id) == customer.id))
+    await session.exec(delete(Notification).where(col(Notification.customer_id) == customer.id))
+    await session.delete(customer)
+    await session.commit()
+    log.info("customer account deleted id=%s", customer.id)
