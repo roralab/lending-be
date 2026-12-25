@@ -90,6 +90,7 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["health"])
     async def health() -> dict[str, str]:
+        print("Health check called")
         return {
             "status": "ok",
             "service": settings.service_name,
