@@ -7,18 +7,20 @@ caller's transaction, so an id is only handed out if the surrounding change comm
 
 from __future__ import annotations
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lendflow.models.ids import IdSequence
+# One statement, so two callers at the same moment never read the same value: the second waits for
+# the first to commit. Reading the row and then writing it back handed out the same id twice.
+_NEXT_VALUE = text(
+    "INSERT INTO id_sequence (name, value) VALUES (:name, 1) "
+    "ON CONFLICT (name) DO UPDATE SET value = id_sequence.value + 1 "
+    "RETURNING value"
+)
 
 
 async def next_id(session: AsyncSession, prefix: str) -> str:
     """Return the next id for ``prefix`` (e.g. ``"CUS"`` -> ``"CUS-000123"``)."""
-    name = prefix.lower()
-    row = await session.get(IdSequence, name)
-    if row is None:
-        row = IdSequence(name=name, value=0)
-        session.add(row)
-    row.value += 1
-    await session.flush()
-    return f"{prefix}-{row.value:06d}"
+    connection = await session.connection()
+    result = await connection.execute(_NEXT_VALUE, {"name": prefix.lower()})
+    return f"{prefix}-{result.scalar_one():06d}"
