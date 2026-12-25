@@ -1,0 +1,43 @@
+name: UI Tests
+
+# After every merge: the code now on main of both repositories, built and started together. It says
+# whether main works, not whether the deployed application does.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-tests
+  cancel-in-progress: true
+
+jobs:
+  ui-tests:
+    name: Smoke, then regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: backend
+
+      - uses: actions/checkout@v4
+        with:
+          repository: roralab/lending-fe
+          path: frontend
+
+      - uses: actions/checkout@v4
+        with:
+          repository: roralab/lendflow-automation
+          path: automation
+
+      - uses: ./automation/.github/actions/ui-tests
+        with:
+          backend: backend
+          frontend: frontend
+          title: lending-be main
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
