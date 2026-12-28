@@ -86,6 +86,16 @@ def total_outstanding(items: list[ScheduleItem], today: date, penalty_outstandin
     return outstanding_principal(items) + interest_due + penalty_outstanding
 
 
+def drop_later_interest(items: list[ScheduleItem], today: date) -> None:
+    """Paying the whole amount due today ends the loan, so the months after the next instalment
+    never happen and their interest is not charged. The counterpart of ``total_outstanding``.
+    """
+    nxt = next_unpaid(items, today)
+    for item in items:
+        if nxt is not None and item.no > nxt.no:
+            item.interest = item.paid_interest
+
+
 def overdue_amount(items: list[ScheduleItem], today: date, penalty_outstanding: int) -> int:
     return sum(item.unpaid() for item in overdue_items(items, today)) + penalty_outstanding
 

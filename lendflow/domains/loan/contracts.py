@@ -22,6 +22,7 @@ from lendflow.domains.customer.enums import OtpPurpose
 from lendflow.domains.loan import calculator, events, schedules
 from lendflow.domains.loan.enums import ContractStatus
 from lendflow.domains.loan.schemas import SettlementQuote, SignRequest
+from lendflow.models.collateral_pledge import CollateralPledge
 from lendflow.models.contract import Contract
 from lendflow.models.loan import LoanRequest
 from lendflow.models.otp import OtpChallenge
@@ -93,6 +94,12 @@ async def create_from_decision(
     items = calculator.build_schedule(contract, calculator.first_due_date(today))
     session.add_all(items)
 
+    if collateral_id is not None:
+        pledge = await session.get(CollateralPledge, collateral_id)
+        if pledge is not None:
+            pledge.contract_no = contract.contract_no
+            session.add(pledge)
+
     loan_request = await session.get(LoanRequest, application_id)
     if loan_request is not None:
         loan_request.contract_no = contract.contract_no
@@ -114,7 +121,11 @@ async def create_from_decision(
 
 
 def _require_signable(contract: Contract) -> None:
-    if contract.status == ContractStatus.EXPIRED:
+    # The end of day marks it expired; until that has run, the deadline alone is enough.
+    if contract.status == ContractStatus.EXPIRED or (
+        contract.status == ContractStatus.PENDING_SIGNATURE
+        and contract.sign_deadline < businessdate.today()
+    ):
         raise ApiException.conflict("CONTRACT_EXPIRED")
     if contract.status != ContractStatus.PENDING_SIGNATURE:
         raise ApiException.conflict("CONTRACT_ALREADY_SIGNED")

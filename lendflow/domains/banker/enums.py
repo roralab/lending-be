@@ -51,3 +51,10 @@ class CaseStatus(StrEnum):
 class DocReviewVerdict(StrEnum):
     ACCEPTED = "ACCEPTED"
     REJECTED = "REJECTED"
+
+
+class AppraisalStatus(StrEnum):
+    UNDER_APPRAISAL = "UNDER_APPRAISAL"
+    APPRAISED = "APPRAISED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"

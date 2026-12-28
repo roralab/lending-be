@@ -7,11 +7,13 @@ from datetime import datetime
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from lendflow.core import businessdate
+from lendflow.core import audit, businessdate
 from lendflow.domains.customer import views as customer_views
 from lendflow.domains.loan import contracts as contract_service
-from lendflow.domains.loan import events, schedules
+from lendflow.domains.loan import events, pledges, schedules
+from lendflow.domains.loan.enums import PledgeStatus
 from lendflow.domains.loan.schemas import (
+    CollateralView,
     ContractDetail,
     ContractSummary,
     ContractView,
@@ -21,6 +23,7 @@ from lendflow.domains.loan.schemas import (
     OrderView,
 )
 from lendflow.models.collateral import Collateral
+from lendflow.models.collateral_pledge import CollateralPledge
 from lendflow.models.contract import Contract
 from lendflow.models.disbursement import DisbursementOrder, EodRun
 from lendflow.models.payment import Payment
@@ -47,6 +50,35 @@ async def _collateral_view(session: AsyncSession, contract: Contract):
         return None
     row = await session.get(Collateral, contract.collateral_id)
     return await customer_views.collateral_view(session, row) if row is not None else None
+
+
+async def ops_collateral(session: AsyncSession, pledge: CollateralPledge) -> CollateralView:
+    notes = await audit.notes(session, audit.COLLATERAL, [pledge.collateral_id])
+    return CollateralView(
+        collateral_id=pledge.collateral_id,
+        contract_no=pledge.contract_no,
+        customer_id=pledge.customer_id,
+        type=pledge.type,
+        status=pledge.status,
+        value=pledge.value,
+        max_ltv=pledge.max_ltv,
+        max_amount=pledge.max_amount,
+        valid_until=pledge.valid_until.isoformat() if pledge.valid_until else None,
+        registration_no=pledge.registration_no,
+        registered_on=pledge.registered_on.isoformat() if pledge.registered_on else None,
+        maker=pledge.maker,
+        checker=pledge.checker,
+        released_on=pledge.released_on.isoformat() if pledge.released_on else None,
+        release_due_on=pledge.release_due_on.isoformat() if pledge.release_due_on else None,
+        release_sla_breached=pledges.release_late(pledge),
+        note=notes.get(pledge.collateral_id),
+    )
+
+
+async def _pledge_of(session: AsyncSession, contract: Contract) -> CollateralPledge | None:
+    if contract.collateral_id is None:
+        return None
+    return await session.get(CollateralPledge, contract.collateral_id)
 
 
 def customer_payment(payment: Payment) -> CustomerPaymentView:
@@ -111,13 +143,11 @@ async def _summary(
     penalty = contract.penalty_outstanding()
     first = schedules.first_overdue(items, today)
     nxt = first or schedules.next_unpaid(items, today)
-    collateral_status = None
-    collateral_pending = False
-    if contract.collateral_id is not None:
-        collateral = await session.get(Collateral, contract.collateral_id)
-        if collateral is not None:
-            collateral_status = collateral.status
-            collateral_pending = collateral.status not in ("PLEDGED", "RELEASED")
+    pledge = await _pledge_of(session, contract)
+    in_place = (PledgeStatus.PLEDGED, PledgeStatus.RELEASED)
+    collateral_pending = contract.collateral_id is not None and (
+        pledge is None or pledge.status not in in_place
+    )
     return ContractSummary(
         contract_no=contract.contract_no,
         application_id=contract.application_id,
@@ -140,7 +170,7 @@ async def _summary(
         next_due_date=nxt.due_date.isoformat() if (live and nxt is not None) else None,
         sign_deadline=contract.sign_deadline.isoformat(),
         collateral_pending=collateral_pending,
-        collateral_status=collateral_status,
+        collateral_status=pledge.status if pledge else None,
     )
 
 
@@ -149,7 +179,12 @@ async def ops_summary(session: AsyncSession, contract: Contract) -> ContractSumm
     return await _summary(session, contract, items)
 
 
-def ops_payment(payment: Payment) -> OpsPaymentView:
+async def ops_payment(session: AsyncSession, payment: Payment) -> OpsPaymentView:
+    notes = await audit.notes(session, audit.PAYMENT, [payment.id])
+    return _ops_payment(payment, notes)
+
+
+def _ops_payment(payment: Payment, notes: dict[str, str]) -> OpsPaymentView:
     return OpsPaymentView(
         id=payment.id,
         type=payment.type,
@@ -160,6 +195,7 @@ def ops_payment(payment: Payment) -> OpsPaymentView:
         allocation=payment.allocation,
         created_at=payment.created_at.isoformat(),
         recorded_by=payment.recorded_by,
+        note=notes.get(payment.id),
     )
 
 
@@ -189,6 +225,9 @@ async def ops_detail(session: AsyncSession, contract: Contract) -> ContractDetai
             .order_by(col(DisbursementOrder.created_at))
         )
     ).all()
+    payments = await _payments(session, contract.contract_no)
+    notes = await audit.notes(session, audit.PAYMENT, [p.id for p in payments])
+    pledge = await _pledge_of(session, contract)
     return ContractDetail(
         summary=summary,
         fee=contract.fee,
@@ -197,9 +236,9 @@ async def ops_detail(session: AsyncSession, contract: Contract) -> ContractDetai
         signed_at=_iso(contract.signed_at),
         last_due_date=contract.last_due_date.isoformat() if contract.last_due_date else None,
         schedule=events.schedule_rows(contract, items),
-        payments=[ops_payment(p) for p in await _payments(session, contract.contract_no)],
+        payments=[_ops_payment(p, notes) for p in payments],
         disbursements=[order_view(o) for o in orders],
-        collateral=await _collateral_view(session, contract),
+        collateral=await ops_collateral(session, pledge) if pledge is not None else None,
     )
 
 

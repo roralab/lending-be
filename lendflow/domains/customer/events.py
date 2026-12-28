@@ -2,7 +2,7 @@
 
 Each handler updates A's copy of the application and leaves a notification. Registered via
 ``register_handlers`` so the app wires them at startup and tests re-register after a reset.
-Contract, payment and collateral events are handled in later phases.
+The contract row is shared with C, so from C only the reminder and the security are handled here.
 """
 
 from __future__ import annotations
@@ -18,7 +18,12 @@ from lendflow.core.events import EventEnvelope, on
 from lendflow.core.events import types as event_types
 from lendflow.core.formatting import date_text, vnd
 from lendflow.domains.customer import notifications
-from lendflow.domains.customer.enums import ApplicationStatus, CollateralStatus, OnboardingStatus
+from lendflow.domains.customer.enums import (
+    ApplicationStatus,
+    CollateralStatus,
+    CollateralType,
+    OnboardingStatus,
+)
 from lendflow.models.collateral import Collateral
 from lendflow.models.customer import Customer
 from lendflow.models.document import DocumentRecord
@@ -236,3 +241,87 @@ def register_handlers() -> None:
 
         session.add(request)
         await session.commit()
+
+    @on(event_types.LOAN_STATUS_CHANGED, name="customer-payment-reminder")
+    async def _reminder(session: AsyncSession, envelope: EventEnvelope) -> None:
+        reminder = envelope.payload.get("reminder")
+        customer_id = envelope.correlation.customer_id
+        if not reminder or not customer_id:
+            return
+        due = date_text(date.fromisoformat(reminder["dueDate"]))
+        await notifications.add(
+            session,
+            customer_id,
+            "Payment due soon",
+            f"Instalment {reminder['no']} of {vnd(reminder['amount'])} is due on {due}.",
+            f"/app/contracts/{envelope.payload['contractNo']}",
+        )
+
+    @on(event_types.COLLATERAL_APPRAISED, name="customer-collateral-appraised")
+    async def _appraised(session: AsyncSession, envelope: EventEnvelope) -> None:
+        payload = envelope.payload
+        collateral = await session.get(Collateral, payload["collateralId"])
+        if collateral is None:
+            return
+        link = f"/app/loans/applications/{collateral.application_id}"
+        kind = "car" if collateral.type == CollateralType.CAR else "property"
+        if payload["outcome"] == "REJECTED":
+            collateral.status = CollateralStatus.REJECTED
+            collateral.rejection_reason = payload.get("rejectionReason") or "not eligible"
+            title = "Collateral not accepted"
+            body = f"We could not accept your {kind}: {collateral.rejection_reason}."
+        elif payload["outcome"] == "EXPIRED":
+            collateral.status = CollateralStatus.EXPIRED
+            title = "Valuation expired"
+            body = f"The valuation of your {kind} is no longer valid."
+        else:
+            collateral.status = CollateralStatus.APPRAISED
+            collateral.appraisal = {
+                "value": payload["value"],
+                "maxLtv": payload["maxLtv"],
+                "maxAmount": payload["maxAmount"],
+                "validUntil": payload["validUntil"],
+                "appraisedAt": payload["appraisedAt"],
+                "note": payload.get("note") or "",
+            }
+            title = "Collateral appraised"
+            body = f"Your {kind} was appraised at {vnd(payload['value'])}."
+        session.add(collateral)
+        await notifications.add(session, collateral.customer_id, title, body, link)
+
+    @on(event_types.COLLATERAL_PLEDGED, name="customer-collateral-pledged")
+    async def _pledged(session: AsyncSession, envelope: EventEnvelope) -> None:
+        payload = envelope.payload
+        collateral = await session.get(Collateral, payload["collateralId"])
+        if collateral is None:
+            return
+        collateral.status = CollateralStatus.PLEDGED
+        collateral.pledge = {
+            "registrationNo": payload["registrationNo"],
+            "registeredAt": payload["registeredAt"],
+        }
+        session.add(collateral)
+        await notifications.add(
+            session,
+            collateral.customer_id,
+            "Collateral registered",
+            f"Your collateral was registered as security for {payload['contractNo']}.",
+            f"/app/contracts/{payload['contractNo']}",
+        )
+
+    @on(event_types.COLLATERAL_RELEASED, name="customer-collateral-released")
+    async def _released(session: AsyncSession, envelope: EventEnvelope) -> None:
+        payload = envelope.payload
+        collateral = await session.get(Collateral, payload["collateralId"])
+        if collateral is None:
+            return
+        collateral.status = CollateralStatus.RELEASED
+        collateral.released_at = date.fromisoformat(payload["releasedAt"])
+        session.add(collateral)
+        await notifications.add(
+            session,
+            collateral.customer_id,
+            "Collateral released",
+            f"Your collateral for {payload['contractNo']} has been released.",
+            f"/app/contracts/{payload['contractNo']}",
+        )

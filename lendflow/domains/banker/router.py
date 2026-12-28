@@ -1,7 +1,7 @@
 """HTTP routes of the banker workbench (app B).
 
-Staff sign-in, the KYC queue and decisions, and the credit queue and decisions. Appraisals and
-customer-360 are not included in this phase. Paths and shapes match ``apps/banker-web/src/api``.
+Staff sign-in, the KYC queue and decisions, the credit queue and decisions, collateral appraisals
+and the customer file. Paths and shapes match ``apps/banker-web/src/api``.
 """
 
 from __future__ import annotations
@@ -15,16 +15,21 @@ from lendflow.core import businessdate
 from lendflow.core.config import get_settings
 from lendflow.core.db import SessionDep
 from lendflow.core.security import Principal, Roles, require_roles
-from lendflow.domains.banker import applications, kyc, staff, views
+from lendflow.domains.banker import applications, appraisals, kyc, staff, views
+from lendflow.domains.banker.enums import AppraisalStatus
 from lendflow.domains.banker.schemas import (
     ApplicationDetail,
     ApplicationSummary,
+    AppraisalResultRequest,
+    AppraisalView,
+    Customer360,
     DocumentReviewRequest,
     EscalateRequest,
     KycCaseDetail,
     KycCaseSummary,
     KycDecisionRequest,
     LoanDecisionRequest,
+    SuggestedValue,
 )
 from lendflow.domains.customer.schemas import TokenRequest, TokenResponse
 from lendflow.models.outbox import OutboxEntry
@@ -34,6 +39,25 @@ router = APIRouter(tags=["banker"])
 KycOfficer = Annotated[Principal, Depends(require_roles(Roles.KYC_OFFICER, Roles.ADMIN))]
 CreditOfficer = Annotated[
     Principal, Depends(require_roles(Roles.CREDIT_OFFICER, Roles.CREDIT_MANAGER, Roles.ADMIN))
+]
+Appraiser = Annotated[Principal, Depends(require_roles(Roles.APPRAISER, Roles.ADMIN))]
+AppraisalReader = Annotated[
+    Principal,
+    Depends(
+        require_roles(Roles.APPRAISER, Roles.CREDIT_OFFICER, Roles.CREDIT_MANAGER, Roles.ADMIN)
+    ),
+]
+Banker = Annotated[
+    Principal,
+    Depends(
+        require_roles(
+            Roles.KYC_OFFICER,
+            Roles.CREDIT_OFFICER,
+            Roles.CREDIT_MANAGER,
+            Roles.APPRAISER,
+            Roles.ADMIN,
+        )
+    ),
 ]
 
 
@@ -146,7 +170,9 @@ async def decide_application(
 async def escalate_application(
     application_id: str, body: EscalateRequest, session: SessionDep, officer: CreditOfficer
 ) -> ApplicationDetail:
-    app = await applications.escalate(session, application_id, body.note, officer.subject)
+    app = await applications.escalate(
+        session, application_id, body.note, officer.subject, officer.roles
+    )
     return await views.application_detail(session, app)
 
 
@@ -158,3 +184,51 @@ async def override_application(
         session, application_id, body.note, officer.subject, officer.roles
     )
     return await views.application_detail(session, app)
+
+
+# ---------------- collateral appraisals ----------------
+
+
+@router.get("/api/appraisals")
+async def appraisal_queue(
+    session: SessionDep, _: AppraisalReader, status: AppraisalStatus | None = None
+) -> list[AppraisalView]:
+    return [await views.appraisal_view(row) for row in await appraisals.queue(session, status)]
+
+
+@router.get("/api/appraisals/{appraisal_id}")
+async def appraisal(appraisal_id: str, session: SessionDep, _: AppraisalReader) -> AppraisalView:
+    return await views.appraisal_view(await appraisals.require(session, appraisal_id))
+
+
+@router.get("/api/appraisals/{appraisal_id}/suggested-value", response_model_exclude_none=True)
+async def suggested_value(
+    appraisal_id: str, session: SessionDep, _: AppraisalReader
+) -> SuggestedValue:
+    row = await appraisals.require(session, appraisal_id)
+    return SuggestedValue(suggested_value=appraisals.suggested_value(row))
+
+
+@router.post("/api/appraisals/{appraisal_id}/result")
+async def submit_appraisal(
+    appraisal_id: str, body: AppraisalResultRequest, session: SessionDep, appraiser: Appraiser
+) -> AppraisalView:
+    row = await appraisals.submit(
+        session,
+        appraisal_id,
+        outcome=body.outcome,
+        value=body.value,
+        note=body.note,
+        rejection_reason=body.rejection_reason,
+        actor=appraiser.subject,
+        roles=appraiser.roles,
+    )
+    return await views.appraisal_view(row)
+
+
+# ---------------- customer file ----------------
+
+
+@router.get("/api/customers/{customer_id}/360")
+async def customer_360(customer_id: str, session: SessionDep, _: Banker) -> Customer360:
+    return await views.customer_360(session, customer_id)

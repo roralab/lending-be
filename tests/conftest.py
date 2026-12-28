@@ -24,6 +24,7 @@ os.environ.setdefault("OTP_MODE", "fixed")
 os.environ.setdefault("OTP_CODE", "123456")
 os.environ.setdefault("STAFF_PASSWORD", "Lendflow1")
 os.environ.setdefault("EVENTS_RELAY_ENABLED", "false")
+os.environ.setdefault("BUSINESS_DATE_FOLLOWS_CLOCK", "false")
 
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402

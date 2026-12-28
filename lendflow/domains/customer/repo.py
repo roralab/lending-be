@@ -6,7 +6,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.models.customer import Customer
-from lendflow.models.document import DocumentRecord
+from lendflow.models.document import DRAFT_COLLATERAL, DocumentRecord
 
 
 async def lock_customer(session: AsyncSession, customer: Customer) -> None:
@@ -53,6 +53,22 @@ async def find_document(
     if row is None or row.customer_id != customer_id or row.deleted:
         return None
     return row
+
+
+async def draft_collateral_documents(
+    session: AsyncSession, customer_id: str
+) -> list[DocumentRecord]:
+    """Files uploaded for a secured loan the customer has not sent yet, oldest first."""
+    rows = (
+        await session.exec(
+            select(DocumentRecord)
+            .where(DocumentRecord.customer_id == customer_id)
+            .where(DocumentRecord.collateral_id == DRAFT_COLLATERAL)
+            .where(col(DocumentRecord.deleted).is_(False))
+            .order_by(col(DocumentRecord.uploaded_at))
+        )
+    ).all()
+    return list(rows)
 
 
 async def collateral_documents(session: AsyncSession, collateral_id: str) -> list[DocumentRecord]:

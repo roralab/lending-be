@@ -1,7 +1,7 @@
 """Turning banker rows into the workbench JSON shapes.
 
 Document and eKYC-image links are short-lived signed URLs (ten minutes), the same mechanism the
-customer file route verifies. Appraisal, credit-profile and audit sections are left null for now.
+customer file route verifies.
 """
 
 from __future__ import annotations
@@ -10,11 +10,18 @@ from typing import Any
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from lendflow.core import audit
+from lendflow.core.errors import ApiException
 from lendflow.core.storage import get_object_store
-from lendflow.domains.banker import authority, kyc
+from lendflow.domains.banker import applications as application_service
+from lendflow.domains.banker import appraisals as appraisal_service
+from lendflow.domains.banker import authority, credit_profile, kyc
 from lendflow.domains.banker.schemas import (
     ApplicationDetail,
     ApplicationSummary,
+    AppraisalView,
+    AuditView,
+    Customer360,
     CustomerProfile,
     DocumentReview,
     DocumentView,
@@ -26,8 +33,10 @@ from lendflow.domains.banker.schemas import (
     Quote,
     ScoreFactor,
 )
+from lendflow.models.appraisal import Appraisal
 from lendflow.models.banker_application import BankerApplication
 from lendflow.models.customer import Customer
+from lendflow.models.decision_log import DecisionLog
 from lendflow.models.kyc_case import KycCase
 
 _URL_MINUTES = 10
@@ -112,7 +121,7 @@ async def _customer(session: AsyncSession, customer_id: str) -> Customer | None:
 async def application_summary(session: AsyncSession, app: BankerApplication) -> ApplicationSummary:
     customer = await _customer(session, app.customer_id)
     full_name = ((customer.id_card or {}).get("ocr") or {}).get("fullName") if customer else None
-    collateral_status = (app.collateral or {}).get("status") if app.collateral else None
+    appraisal = await appraisal_service.for_collateral(session, app.collateral_id)
     return ApplicationSummary(
         id=app.id,
         customer_id=app.customer_id,
@@ -128,9 +137,9 @@ async def application_summary(session: AsyncSession, app: BankerApplication) -> 
         auto_outcome=app.auto_outcome,
         reason_codes=app.reason_codes or [],
         annual_rate=app.annual_rate,
-        collateral_status=collateral_status,
+        collateral_status=appraisal.status if appraisal else None,
         created_at=app.created_at.isoformat(),
-        sla_breached=False,
+        sla_breached=application_service.sla_breached(app),
     )
 
 
@@ -163,6 +172,63 @@ def _offer(data: dict[str, Any] | None) -> Offer | None:
     )
 
 
+async def appraisal_view(appraisal: Appraisal) -> AppraisalView:
+    return AppraisalView(
+        id=appraisal.id,
+        collateral_id=appraisal.collateral_id,
+        type=appraisal.type,
+        description=appraisal.description,
+        declared_value=appraisal.declared_value,
+        manufacture_year=appraisal.manufacture_year,
+        ownership=appraisal.ownership,
+        status=appraisal.status,
+        appraiser=appraisal.appraiser,
+        value=appraisal.value,
+        max_ltv=appraisal.max_ltv or appraisal_service.max_ltv(appraisal.type),
+        max_amount=appraisal.max_amount,
+        valid_until=appraisal.valid_until.isoformat() if appraisal.valid_until else None,
+        note=appraisal.note,
+        rejection_reason=appraisal.rejection_reason,
+        created_on=appraisal.created_on.isoformat(),
+        due_on=appraisal.due_on.isoformat(),
+        appraised_at=appraisal.appraised_at.isoformat() if appraisal.appraised_at else None,
+        documents=[await _document_view(doc) for doc in appraisal.documents or []],
+        sla_breached=appraisal_service.late(appraisal),
+    )
+
+
+def _audit_view(row: DecisionLog) -> AuditView:
+    return AuditView(
+        at=row.created_at.isoformat(),
+        actor=row.actor,
+        role=row.role,
+        action=row.action,
+        from_status=row.from_status,
+        to_status=row.to_status,
+        reason=row.reason,
+    )
+
+
+async def customer_360(session: AsyncSession, customer_id: str) -> Customer360:
+    customer = await _customer(session, customer_id)
+    if customer is None:
+        raise ApiException.not_found("Customer")
+    cases = await kyc.for_customer(session, customer_id)
+    applications = await application_service.for_customer(session, customer_id)
+    appraisals = await appraisal_service.for_customer(session, customer_id)
+    entities = [row.id for row in (*cases, *applications, *appraisals)]
+    return Customer360(
+        customer_id=customer_id,
+        ocr=_ocr((customer.id_card or {}).get("ocr")),
+        profile=_profile(customer.profile),
+        credit_profile=await credit_profile.for_customer(session, customer),
+        kyc_cases=[kyc_summary(case) for case in cases],
+        applications=[await application_summary(session, app) for app in applications],
+        appraisals=[await appraisal_view(row) for row in appraisals],
+        audit_trail=[_audit_view(row) for row in await audit.trail(session, entities)],
+    )
+
+
 async def application_detail(session: AsyncSession, app: BankerApplication) -> ApplicationDetail:
     customer = await _customer(session, app.customer_id)
     ocr = (customer.id_card or {}).get("ocr") if customer else None
@@ -171,19 +237,21 @@ async def application_detail(session: AsyncSession, app: BankerApplication) -> A
         ScoreFactor(factor=row.get("code", ""), points=row.get("points", 0), note=row.get("note"))
         for row in (app.breakdown or [])
     ]
+    appraisal = await appraisal_service.for_collateral(session, app.collateral_id)
+    entities = [app.id] if appraisal is None else [app.id, appraisal.id]
     return ApplicationDetail(
         summary=await application_summary(session, app),
         quote=Quote.model_validate(app.quote) if app.quote else None,
         decision=_decision(app.decision),
         offer=_offer(app.offer),
         collateral=app.collateral,
-        appraisal=None,
+        appraisal=await appraisal_view(appraisal) if appraisal else None,
         score_breakdown=breakdown,
         customer_profile=_profile(profile),
         ocr=_ocr(ocr),
-        credit_profile=None,
-        audit_trail=None,
-        max_approvable_amount=None,
+        credit_profile=await credit_profile.for_customer(session, customer) if customer else None,
+        audit_trail=[_audit_view(row) for row in await audit.trail(session, entities)],
+        max_approvable_amount=appraisal.max_amount if appraisal else None,
         requires_escalation=app.risk_grade is not None
         and authority.requires_manager(app.amount, app.risk_grade),
     )

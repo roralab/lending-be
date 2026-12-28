@@ -19,6 +19,7 @@ from lendflow.core.dates import days_between
 from lendflow.domains.loan import calculator, contracts, events, schedules
 from lendflow.domains.loan.enums import ContractStatus
 from lendflow.models.contract import Contract
+from lendflow.models.credit_history import CreditHistory
 from lendflow.models.disbursement import EodRun
 from lendflow.models.schedule_item import ScheduleItem
 
@@ -33,7 +34,14 @@ _PROCESSED_STATUSES = (
 
 
 async def run(session: AsyncSession, for_date: date | None = None) -> EodRun:
-    today = for_date or businessdate.today()
+    """Run it now and commit, for one date on its own."""
+    eod = await process(session, for_date or businessdate.today())
+    await session.commit()
+    return eod
+
+
+async def process(session: AsyncSession, today: date) -> EodRun:
+    """The work of one business date, inside the caller's transaction."""
     eod = EodRun(business_date=today, started_at=datetime.now(UTC))
     session.add(eod)
     await session.flush()
@@ -53,10 +61,9 @@ async def run(session: AsyncSession, for_date: date | None = None) -> EodRun:
 
     eod.contracts_processed = processed
     eod.status_changes = changes
-    eod.status = "DONE"
+    eod.status = "COMPLETED"
     eod.finished_at = datetime.now(UTC)
     session.add(eod)
-    await session.commit()
     log.info("end of day %s finished: %d contracts, %d changes", today, processed, changes)
     return eod
 
@@ -85,6 +92,8 @@ async def _process(session: AsyncSession, contract: Contract, today: date) -> in
     contract.status = ContractStatus.OVERDUE if contract.dpd > 0 else ContractStatus.ACTIVE
     contract.last_due_date = schedules.last_due_date(items, today, contract.disbursed_on or today)
     session.add(contract)
+    if contract.dpd > 0:
+        await _remember_worst(session, contract)
 
     reminder = _reminder_for(items, today)
     changed = (
@@ -102,6 +111,14 @@ async def _process(session: AsyncSession, contract: Contract, today: date) -> in
         )
         await events.status_changed(session, contract, items, reason, reminder)
     return 1 if changed else 0
+
+
+async def _remember_worst(session: AsyncSession, contract: Contract) -> None:
+    history = await session.get(CreditHistory, contract.contract_no)
+    if history is None:
+        history = CreditHistory(contract_no=contract.contract_no, customer_id=contract.customer_id)
+    history.max_dpd = max(history.max_dpd, contract.dpd)
+    session.add(history)
 
 
 def _reminder_for(items: list[ScheduleItem], today: date) -> dict[str, Any] | None:
