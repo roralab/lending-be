@@ -50,7 +50,10 @@ LABEL org.opencontainers.image.title="lending-backend" \
 # Run as an unprivileged user.
 RUN useradd --create-home --uid 1000 app
 
+# WORKDIR creates /app as root, and COPY --chown does not change a directory that already exists.
+# The app needs to write there: uploads go to /app/storage-data when STORAGE_MODE is local.
 WORKDIR /app
+RUN chown app:app /app
 
 # The venv and the application, owned by the unprivileged user.
 COPY --from=builder --chown=app:app /app /app

@@ -34,6 +34,14 @@ def add_months(from_date: date, months: int, cap_day_of_month: int = 31) -> date
     return date(year, month, day)
 
 
+def is_iso_date(text: str) -> bool:
+    """Whether ``text`` is a day that exists, written as YYYY-MM-DD: not 1990-02-30."""
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
 def days_between(from_date: date, to_date: date) -> int:
     """Signed day count, matching ``ChronoUnit.DAYS.between``."""
     return (to_date - from_date).days
