@@ -41,3 +41,5 @@ jobs:
           frontend: frontend
           title: lending-be main
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          test-management-url: ${{ secrets.TEST_MANAGEMENT_URL }}
+          test-management-token: ${{ secrets.TEST_MANAGEMENT_TOKEN }}
