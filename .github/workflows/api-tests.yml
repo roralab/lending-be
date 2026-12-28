@@ -1,7 +1,7 @@
-name: UI Tests
+name: API Tests
 
-# After every merge: the code now on main of both repositories, built and started together. It says
-# whether main works, not whether the deployed application does.
+# After every merge: the code now on main, built and started on the runner. It says whether main
+# works, not whether the deployed backend does. The UI tests run after a merge in lending-fe.
 
 on:
   push:
@@ -12,11 +12,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ui-tests
+  group: api-tests
   cancel-in-progress: true
 
 jobs:
-  ui-tests:
+  api-tests:
     name: Smoke, then regression
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -27,18 +27,13 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: roralab/lending-fe
-          path: frontend
-
-      - uses: actions/checkout@v4
-        with:
           repository: roralab/lendflow-automation
           path: automation
 
       - uses: ./automation/.github/actions/ui-tests
         with:
           backend: backend
-          frontend: frontend
+          apps: api
           title: lending-be main
           slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
           test-management-url: ${{ secrets.TEST_MANAGEMENT_URL }}
