@@ -14,13 +14,13 @@ from fastapi import UploadFile
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.core import businessdate, scanner, uploads
-from lendflow.core.dates import age_on
+from lendflow.core.dates import age_on, is_iso_date
 from lendflow.core.errors import ApiException
 from lendflow.core.formatting import date_text
 from lendflow.core.messages import msg
 from lendflow.core.storage import get_object_store
 from lendflow.domains.banker import BankerUnavailable, ekyc_sim
-from lendflow.domains.customer import rules
+from lendflow.domains.customer import repo, rules
 from lendflow.domains.customer.enums import OnboardingStatus
 from lendflow.domains.customer.schemas import ConfirmIdRequest, ManualIdRequest
 from lendflow.models.customer import Customer
@@ -93,9 +93,9 @@ def _validate_ocr(
     idn = (id_number or "").strip()
     if not rules.ID_NUMBER.match(idn):
         fields["idNumber"] = msg("ID_NUMBER_INVALID")
-    if date_of_birth is None or not rules.ISO_DATE.match(date_of_birth):
+    if date_of_birth is None or not is_iso_date(date_of_birth):
         fields["dateOfBirth"] = msg("DOB_REQUIRED")
-    if expiry_date is None or not rules.ISO_DATE.match(expiry_date):
+    if expiry_date is None or not is_iso_date(expiry_date):
         fields["expiryDate"] = msg("EXPIRY_REQUIRED")
     full_address = (address or "").strip()
     if len(full_address) < 10:
@@ -112,13 +112,21 @@ def _validate_ocr(
     }
 
 
+def _unlock_due(customer: Customer) -> bool:
+    return (
+        customer.status == OnboardingStatus.EKYC_LOCKED
+        and customer.locked_until is not None
+        and customer.locked_until <= businessdate.today()
+    )
+
+
 async def unlock_if_due(session: AsyncSession, customer: Customer) -> bool:
     """Release the 24-hour lock once the business date has moved on (design section 7.1)."""
-    if (
-        customer.status != OnboardingStatus.EKYC_LOCKED
-        or customer.locked_until is None
-        or customer.locked_until > businessdate.today()
-    ):
+    if not _unlock_due(customer):
+        return False
+    # Another request may have released it already, and failures may have been counted since.
+    await repo.lock_customer(session, customer)
+    if not _unlock_due(customer):
         return False
     customer.status = OnboardingStatus.PHONE_VERIFIED
     customer.locked_until = None
@@ -130,9 +138,8 @@ async def unlock_if_due(session: AsyncSession, customer: Customer) -> bool:
 
 
 async def _require_unlocked(session: AsyncSession, customer: Customer) -> None:
-    if customer.status == OnboardingStatus.EKYC_LOCKED and not await unlock_if_due(
-        session, customer
-    ):
+    await unlock_if_due(session, customer)
+    if customer.status == OnboardingStatus.EKYC_LOCKED:
         raise ApiException(
             423, "EKYC_LOCKED", msg("EKYC_LOCKED", until=date_text(customer.locked_until))
         )
@@ -275,6 +282,9 @@ async def confirm(session: AsyncSession, customer: Customer, request: ConfirmIdR
 
 
 async def upload_selfie(session: AsyncSession, customer: Customer, selfie: UploadFile) -> Customer:
+    # First, because lifting an old lock commits, and that would let go of the row.
+    await unlock_if_due(session, customer)
+    await repo.lock_customer(session, customer)
     await _require_unlocked(session, customer)
     require_status(customer, OnboardingStatus.PHONE_VERIFIED)
     if customer.id_card is None or not customer.id_card.get("confirmed"):

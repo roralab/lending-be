@@ -30,3 +30,9 @@ def test_age_on_before_and_after_birthday() -> None:
     dob = date(2000, 11, 28)
     assert dates.age_on(dob, date(2026, 11, 27)) == 25
     assert dates.age_on(dob, date(2026, 11, 28)) == 26
+
+
+def test_is_iso_date_accepts_only_days_that_exist() -> None:
+    assert dates.is_iso_date("1992-02-29")
+    for text in ("", "1990-02-30", "1990-13-01", "19900101", "1990-1-1", "1990-01-01\n"):
+        assert not dates.is_iso_date(text), text

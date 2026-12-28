@@ -8,14 +8,20 @@ from __future__ import annotations
 
 import io
 import time
+from datetime import timedelta
 
 import pytest
+from fastapi import UploadFile
 from httpx import AsyncClient, Response
 from PIL import Image
 from sqlmodel import select
+from starlette.datastructures import Headers
 
-from lendflow.core import db
+from lendflow.core import businessdate, db
+from lendflow.core.errors import ApiException
 from lendflow.core.storage import get_object_store, sign_path
+from lendflow.domains.customer import ekyc, onboarding
+from lendflow.models.customer import Customer
 from lendflow.models.outbox import OutboxEntry
 
 PASSWORD = "Password1"
@@ -197,6 +203,101 @@ async def test_full_onboarding_submits_event(client: AsyncClient):
     async with db.new_session() as session:
         rows = (await session.exec(select(OutboxEntry))).all()
     assert any(r.event_type == "customer.onboarding_submitted" for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_date_that_does_not_exist_is_refused(client: AsyncClient):
+    headers = await _auth(client, "0900000020")
+    await _id_card(client, headers, "an")
+    for date_of_birth in ("1990-02-30", "1990-13-01"):
+        response = await client.post(
+            "/api/ekyc/id-card/confirm", json={"dateOfBirth": date_of_birth}, headers=headers
+        )
+        assert response.status_code == 422, response.text
+        assert list(response.json()["error"]["fields"]) == ["dateOfBirth"]
+
+
+# SQLite has one connection here, so requests cannot really overlap. These tests hold on to a
+# customer read before the other requests, which is what an overlapping request has in its hands.
+
+
+async def _customer(session, phone: str) -> Customer:
+    return (await session.exec(select(Customer).where(Customer.phone == phone))).one()
+
+
+def _wrong_selfie() -> UploadFile:
+    return UploadFile(
+        io.BytesIO(_img()),
+        filename="chi-selfie.png",
+        headers=Headers({"content-type": "image/png"}),
+    )
+
+
+@pytest.mark.asyncio
+async def test_selfie_counts_failures_of_overlapping_requests(client: AsyncClient):
+    headers = await _auth(client, "0900000021")
+    await _id_card(client, headers, "chi")  # face score 45
+    await client.post("/api/ekyc/id-card/confirm", json={}, headers=headers)
+    async with db.new_session() as session:
+        read_before = await _customer(session, "0900000021")
+        for _ in range(3):
+            selfie = {"selfie": ("chi-selfie.png", _img(), "image/png")}
+            await client.post("/api/ekyc/selfie", files=selfie, headers=headers)
+        with pytest.raises(ApiException) as refused:
+            await ekyc.upload_selfie(session, read_before, _wrong_selfie())
+    assert refused.value.code == "EKYC_LOCKED"
+
+
+@pytest.mark.asyncio
+async def test_unlock_does_not_reset_failures_of_overlapping_requests(client: AsyncClient):
+    headers = await _auth(client, "0900000022")
+    await _id_card(client, headers, "chi")
+    await client.post("/api/ekyc/id-card/confirm", json={}, headers=headers)
+    selfie = {"selfie": ("chi-selfie.png", _img(), "image/png")}
+    for _ in range(3):
+        await client.post("/api/ekyc/selfie", files=selfie, headers=headers)
+    async with db.new_session() as session:
+        customer = await _customer(session, "0900000022")
+        customer.locked_until = businessdate.today() - timedelta(days=1)
+        session.add(customer)
+        await session.commit()
+
+    async with db.new_session() as session:
+        read_before = await _customer(session, "0900000022")
+        await client.post("/api/ekyc/selfie", files=selfie, headers=headers)
+        assert await ekyc.unlock_if_due(session, read_before) is False
+        assert read_before.face_failure_count == 1
+
+
+@pytest.mark.asyncio
+async def test_overlapping_submit_is_refused(client: AsyncClient):
+    headers = await _auth(client, "0900000023")
+    await _pass_ekyc(client, headers, "an")
+    await client.put(
+        "/api/profile",
+        json={
+            "employmentType": "OTHER",
+            "occupation": "Freelancer",
+            "monthlyIncome": 20_000_000,
+            "currentAddressSameAsId": True,
+        },
+        headers=headers,
+    )
+    await client.post(
+        "/api/documents",
+        data={"type": "INCOME_PROOF"},
+        files={"file": ("payslip.pdf", _PDF, "application/pdf")},
+        headers=headers,
+    )
+    async with db.new_session() as session:
+        read_before = await _customer(session, "0900000023")
+        first = await client.post("/api/onboarding/submit", headers=headers)
+        assert first.status_code == 200, first.text
+        with pytest.raises(ApiException) as refused:
+            await onboarding.submit(session, read_before)
+        assert refused.value.code == "INVALID_TRANSITION"
+        entries = (await session.exec(select(OutboxEntry))).all()
+    assert [e.event_type for e in entries].count("customer.onboarding_submitted") == 1
 
 
 @pytest.mark.asyncio

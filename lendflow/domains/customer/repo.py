@@ -1,11 +1,21 @@
-"""Small query helpers over the document table, shared by the services and the view mapper."""
+"""Small query helpers over the customer's rows, shared by the services and the view mapper."""
 
 from __future__ import annotations
 
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from lendflow.models.customer import Customer
 from lendflow.models.document import DocumentRecord
+
+
+async def lock_customer(session: AsyncSession, customer: Customer) -> None:
+    """Reload the customer and hold their row until the transaction ends.
+
+    The customer was read before the request got here. Without this, requests sent at the same time
+    all decide on the same old status and counters.
+    """
+    await session.refresh(customer, with_for_update=True)
 
 
 async def onboarding_documents(session: AsyncSession, customer_id: str) -> list[DocumentRecord]:

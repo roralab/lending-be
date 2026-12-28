@@ -76,6 +76,7 @@ async def save_profile(
 
 
 async def submit(session: AsyncSession, customer: Customer) -> OnboardingView:
+    await repo.lock_customer(session, customer)
     require_status(customer, OnboardingStatus.EKYC_PASSED)
     if customer.profile is None:
         raise ApiException(422, "PROFILE_MISSING", msg("EMPLOYMENT_REQUIRED"))
@@ -103,6 +104,7 @@ async def submit(session: AsyncSession, customer: Customer) -> OnboardingView:
 
 
 async def resubmit(session: AsyncSession, customer: Customer) -> OnboardingView:
+    await repo.lock_customer(session, customer)
     require_status(customer, OnboardingStatus.INFO_REQUESTED)
     files = await repo.onboarding_documents(session, customer.id)
     fresh = {record.type for record in files if record.after_info_request}

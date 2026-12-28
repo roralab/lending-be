@@ -17,7 +17,6 @@ PHONE = re.compile(r"^0(3|5|7|8|9)\d{8}$")
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$")
 PASSWORD = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,32}$")
 ID_NUMBER = re.compile(r"^\d{12}$")
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 OTP_CODE = re.compile(r"^\d{6}$")
 
 # 6.1 Registration and OTP
