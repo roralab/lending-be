@@ -16,6 +16,7 @@ from lendflow.core import businessdate
 from lendflow.core.events import Correlation, publish
 from lendflow.core.events import types as event_types
 from lendflow.domains.loan import schedules
+from lendflow.models.collateral_pledge import CollateralPledge
 from lendflow.models.contract import Contract
 from lendflow.models.disbursement import DisbursementOrder
 from lendflow.models.payment import Payment
@@ -180,5 +181,39 @@ async def contract_signed(session: AsyncSession, contract: Contract, signed_at: 
         {
             "signedAt": str(signed_at),
             "signedOn": businessdate.today().isoformat(),
+        },
+    )
+
+
+async def collateral_pledged(
+    session: AsyncSession, contract: Contract, pledge: CollateralPledge
+) -> None:
+    await publish(
+        session,
+        event_types.COLLATERAL_PLEDGED,
+        _correlation(contract),
+        {
+            "collateralId": pledge.collateral_id,
+            "contractNo": contract.contract_no,
+            "registrationNo": pledge.registration_no,
+            "registeredAt": pledge.registered_on.isoformat() if pledge.registered_on else None,
+            "maker": pledge.maker,
+            "checker": pledge.checker,
+        },
+    )
+
+
+async def collateral_released(
+    session: AsyncSession, contract: Contract, pledge: CollateralPledge
+) -> None:
+    await publish(
+        session,
+        event_types.COLLATERAL_RELEASED,
+        _correlation(contract),
+        {
+            "collateralId": pledge.collateral_id,
+            "contractNo": contract.contract_no,
+            "releasedAt": pledge.released_on.isoformat() if pledge.released_on else None,
+            "releasedBy": pledge.released_by,
         },
     )

@@ -159,6 +159,14 @@ def validate_term(
     return None
 
 
+def car_too_old(manufacture_year: int | None, this_year: int) -> bool:
+    """More than ten years old is refused; exactly ten years is accepted (R-COL-9)."""
+    limit = COLLATERAL[CollateralType.CAR].max_age_years
+    return (
+        limit is not None and manufacture_year is not None and this_year - manufacture_year > limit
+    )
+
+
 def product_eligibility(
     product: Product, employment_type: EmploymentType | None, monthly_income: int | None
 ) -> str | None:

@@ -7,7 +7,7 @@ the machine clock, so schedule and overdue calculations are deterministic.
 from __future__ import annotations
 
 import calendar
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 
 def ensure_utc(moment: datetime) -> datetime:
@@ -45,6 +45,17 @@ def is_iso_date(text: str) -> bool:
 def days_between(from_date: date, to_date: date) -> int:
     """Signed day count, matching ``ChronoUnit.DAYS.between``."""
     return (to_date - from_date).days
+
+
+def add_working_days(from_date: date, days: int) -> date:
+    """The day ``days`` working days later; Saturdays and Sundays do not count."""
+    day = from_date
+    added = 0
+    while added < days:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            added += 1
+    return day
 
 
 def age_on(date_of_birth: date, on_date: date) -> int:

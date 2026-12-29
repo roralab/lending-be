@@ -327,6 +327,11 @@ class CollateralDraftInput(ApiModel):
     document_ids: list[str] | None = None
 
 
+class CollateralDraftView(CollateralDraftInput):
+    # The files themselves, not only their ids: the form shows them again when it comes back.
+    documents: list[DocumentItem]
+
+
 class LoanDraftInput(ApiModel):
     amount: int | None = None
     term_months: int | None = None
@@ -341,7 +346,7 @@ class LoanDraftView(ApiModel):
     term_months: int | None
     purpose: str | None
     step: str | None
-    collateral: CollateralDraftInput | None
+    collateral: CollateralDraftView | None
     started_at: str
     updated_at: str
     kept_until: str

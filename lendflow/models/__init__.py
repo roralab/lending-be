@@ -6,10 +6,14 @@ autogenerate and by the test ``create_all``). Add new table modules to the impor
 
 from __future__ import annotations
 
+from lendflow.models.appraisal import Appraisal
 from lendflow.models.banker_application import BankerApplication
 from lendflow.models.collateral import Collateral
+from lendflow.models.collateral_pledge import CollateralPledge
 from lendflow.models.contract import Contract
+from lendflow.models.credit_history import CreditHistory
 from lendflow.models.customer import Customer
+from lendflow.models.decision_log import DecisionLog
 from lendflow.models.disbursement import DisbursementOrder, EodRun
 from lendflow.models.document import DocumentRecord
 from lendflow.models.ekyc_attempt import EkycAttempt
@@ -27,10 +31,14 @@ from lendflow.models.schedule_item import ScheduleItem
 from lendflow.models.system_config import SystemConfig
 
 __all__ = [
+    "Appraisal",
     "BankerApplication",
     "Collateral",
+    "CollateralPledge",
     "Contract",
+    "CreditHistory",
     "Customer",
+    "DecisionLog",
     "DisbursementOrder",
     "DocumentRecord",
     "EkycAttempt",

@@ -11,18 +11,20 @@ from datetime import UTC, date, datetime
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from lendflow.core import businessdate
+from lendflow.core import audit, businessdate
 from lendflow.core.errors import ApiException
 from lendflow.core.formatting import vnd
 from lendflow.core.ids import next_id
 from lendflow.core.messages import msg
-from lendflow.domains.loan import calculator, contracts, events, schedules
+from lendflow.domains.loan import calculator, contracts, events, pledges, schedules
 from lendflow.domains.loan.enums import ContractStatus, PaymentStatus, PaymentType
 from lendflow.models.contract import Contract
 from lendflow.models.payment import Payment
 from lendflow.models.schedule_item import ScheduleItem
 
 log = logging.getLogger(__name__)
+
+_NOTE_MAX = 500
 
 
 async def pay(
@@ -33,6 +35,8 @@ async def pay(
     requested: int | None = None,
     source: str,
     recorded_by: str | None = None,
+    roles: list[str] | None = None,
+    note: str | None = None,
     payment_id: str | None = None,
     value_date: date | None = None,
 ) -> Payment:
@@ -43,10 +47,14 @@ async def pay(
     if existing is not None:
         return existing
 
+    note = (note or "").strip() or None
+    if note is not None and len(note) > _NOTE_MAX:
+        raise ApiException.validation({"note": f"A note is at most {_NOTE_MAX} characters."})
     today = value_date or businessdate.today()
     items = await contracts.schedule_of(session, contract_no)
 
     quote = None
+    clears_the_loan = False
     if payment_type == PaymentType.SETTLEMENT:
         quote = contracts.settlement_quote(contract, items)
         amount = quote.total
@@ -63,6 +71,7 @@ async def pay(
         if amount > maximum:
             message = msg("PAYMENT_EXCEEDS", max=vnd(maximum))
             raise ApiException(422, "PAYMENT_EXCEEDS", message, fields={"amount": message})
+        clears_the_loan = amount == maximum
 
     payment = Payment(
         id=pid,
@@ -80,6 +89,8 @@ async def pay(
     if payment_type == PaymentType.SETTLEMENT and quote is not None:
         _settle(contract, items, payment, quote, today)
     else:
+        if clears_the_loan:
+            schedules.drop_later_interest(items, today)
         payment.allocation = schedules.allocate(contract, items, amount, today)
         session.add_all(items)
         still_overdue = bool(schedules.overdue_items(items, today))
@@ -95,6 +106,19 @@ async def pay(
     payment.status = PaymentStatus.COMPLETED
     session.add(payment)
     session.add(contract)
+    if contract.status in (ContractStatus.CLOSED, ContractStatus.SETTLED):
+        await pledges.schedule_release(session, contract)
+    if note is not None:
+        audit.record(
+            session,
+            audit.PAYMENT,
+            payment.id,
+            "RECORDED",
+            actor=recorded_by or audit.SYSTEM,
+            roles=roles,
+            to_status=payment.status,
+            reason=note,
+        )
     await events.repayment_received(session, contract, items, payment)
     await session.commit()
     log.info(

@@ -28,6 +28,7 @@ from lendflow.core.errors import install_error_handlers
 from lendflow.core.events import EventRelay
 from lendflow.core.idempotency import IdempotencyMiddleware
 from lendflow.core.ratelimit import limiter
+from lendflow.daily import BusinessDayClock
 
 log = logging.getLogger(__name__)
 
@@ -49,10 +50,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     if settings.events_relay_enabled:
         relay.start()
     app.state.event_relay = relay
+    clock = BusinessDayClock()
+    if settings.business_date_follows_clock:
+        clock.start()
     log.info("%s started (env=%s)", settings.service_name, settings.app_env)
     try:
         yield
     finally:
+        await clock.stop()
         await relay.stop()
         await dispose_engine()
 

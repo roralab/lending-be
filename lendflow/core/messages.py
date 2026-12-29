@@ -98,6 +98,7 @@ MSG: dict[str, str] = {
     "COLLATERAL_DESCRIPTION_INVALID": "Describe the collateral (10–255 characters).",
     "COLLATERAL_VALUE_REQUIRED": "Enter the estimated value of the collateral.",
     "COLLATERAL_YEAR_INVALID": "Enter the year the car was manufactured.",
+    "COLLATERAL_CAR_TOO_OLD": "A car more than 10 years old cannot be used as collateral.",
     "COLLATERAL_OWNERSHIP_REQUIRED": "Select who owns the collateral.",
     "COLLATERAL_DOC_REQUIRED": "Upload {doc}.",
     "WITHDRAW_NOT_ALLOWED": "This application can no longer be withdrawn.",

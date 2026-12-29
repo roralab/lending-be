@@ -7,7 +7,7 @@ The customer-facing contract view (mirroring ``apps/customer-web``) and the oper
 from __future__ import annotations
 
 from lendflow.core.schema import ApiModel
-from lendflow.domains.customer.schemas import CollateralView
+from lendflow.domains.customer.schemas import CollateralView as CustomerCollateralView
 from lendflow.domains.loan.enums import PaymentType
 
 
@@ -68,7 +68,7 @@ class ContractView(ApiModel):
     next_due: NextDue | None
     schedule: list[ScheduleRow]
     payments: list[CustomerPaymentView]
-    collateral: CollateralView | None
+    collateral: CustomerCollateralView | None
     syncing: bool
 
 
@@ -119,6 +119,7 @@ class OpsPaymentView(ApiModel):
     allocation: OpsAllocation | None
     created_at: str
     recorded_by: str | None
+    note: str | None
 
 
 class OrderView(ApiModel):
@@ -133,6 +134,28 @@ class OrderView(ApiModel):
     reject_reason: str | None
     transaction_ref: str | None
     note: str | None
+
+
+class CollateralView(ApiModel):
+    """The security over a collateral, as operations see it."""
+
+    collateral_id: str
+    contract_no: str | None
+    customer_id: str
+    type: str
+    status: str
+    value: int | None
+    max_ltv: int | None
+    max_amount: int | None
+    valid_until: str | None
+    registration_no: str | None
+    registered_on: str | None
+    maker: str | None
+    checker: str | None
+    released_on: str | None
+    release_due_on: str | None
+    release_sla_breached: bool
+    note: str | None = None
 
 
 class ContractSummary(ApiModel):
@@ -190,6 +213,12 @@ class OpsPaymentRequest(ApiModel):
 
 
 class DisbursementCreateRequest(ApiModel):
+    note: str | None = None
+
+
+class PledgeRequest(ApiModel):
+    registration_no: str | None = None
+    registered_on: str | None = None
     note: str | None = None
 
 

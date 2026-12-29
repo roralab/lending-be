@@ -11,7 +11,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlmodel import col, select
+from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lendflow.core import businessdate
@@ -37,7 +37,9 @@ from lendflow.domains.customer.schemas import (
     Quote,
     QuoteRequest,
 )
+from lendflow.domains.loan.enums import ContractStatus
 from lendflow.models.collateral import Collateral
+from lendflow.models.contract import Contract
 from lendflow.models.customer import Customer
 from lendflow.models.loan import LoanRequest
 
@@ -48,6 +50,14 @@ _IN_PROGRESS = (
     ApplicationStatus.MANUAL_REVIEW,
     ApplicationStatus.ESCALATED,
     ApplicationStatus.COUNTER_OFFERED,
+)
+
+_RUNNING = (
+    ContractStatus.PENDING_SIGNATURE,
+    ContractStatus.SIGNED,
+    ContractStatus.PENDING_DISBURSEMENT,
+    ContractStatus.ACTIVE,
+    ContractStatus.OVERDUE,
 )
 
 
@@ -259,6 +269,9 @@ async def _requested_payload(
                         "type": d.type,
                         "objectPath": d.object_path,
                         "fileName": d.file_name,
+                        "contentType": d.content_type,
+                        "size": d.size,
+                        "uploadedAt": d.uploaded_at.isoformat(),
                     }
                     for d in documents
                 ],
@@ -281,6 +294,8 @@ async def _validate(
     ).first()
     if in_progress is not None:
         raise ApiException.conflict("APPLICATION_IN_PROGRESS")
+    if await _running_loans(session, customer) >= rules.MAX_ACTIVE_LOANS:
+        raise ApiException.conflict("ACTIVE_LOAN_LIMIT")
 
     product = input_.product
     if product is None:
@@ -318,6 +333,25 @@ async def _validate(
     return product, input_.amount or 0, input_.term_months or 0, input_.purpose or ""
 
 
+async def _running_loans(session: AsyncSession, customer: Customer) -> int:
+    """Loans the customer has or is about to have (R-PRD-7)."""
+    contracts = await session.exec(
+        select(func.count())
+        .select_from(Contract)
+        .where(Contract.customer_id == customer.id)
+        .where(col(Contract.status).in_([s.value for s in _RUNNING]))
+    )
+    # Approved a moment ago: its contract is still being drawn up.
+    approved = await session.exec(
+        select(func.count())
+        .select_from(LoanRequest)
+        .where(LoanRequest.customer_id == customer.id)
+        .where(LoanRequest.status == ApplicationStatus.APPROVED)
+        .where(col(LoanRequest.contract_no).is_(None))
+    )
+    return int(contracts.one()) + int(approved.one())
+
+
 async def _validate_collateral(
     session: AsyncSession,
     customer: Customer,
@@ -337,6 +371,8 @@ async def _validate_collateral(
         year = collateral.manufacture_year
         if year is None or year < 1980 or year > this_year:
             fields["collateral.manufactureYear"] = msg("COLLATERAL_YEAR_INVALID")
+        elif rules.car_too_old(year, this_year):
+            fields["collateral.manufactureYear"] = msg("COLLATERAL_CAR_TOO_OLD")
     if collateral.ownership is None:
         fields["collateral.ownership"] = msg("COLLATERAL_OWNERSHIP_REQUIRED")
 

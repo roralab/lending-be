@@ -2,8 +2,8 @@
 
 Ported from the Java banker ``ApplicationService`` (the automatic path). The outcome is worked out
 the moment ``loan.requested`` arrives; ``loan.assessed`` and, for the automatic outcomes,
-``loan.decided`` are published back. Manual review is left for a human (Phase 5); secured loans
-always land there, and their appraisal is opened in Phase 5.
+``loan.decided`` are published back. Manual review is left for a human; secured loans always land
+there, together with a job for the appraiser.
 """
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ from typing import Any
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from lendflow.core import businessdate, money
+from lendflow.core import audit, businessdate, money
 from lendflow.core.events import Correlation, publish
 from lendflow.core.events import types as event_types
-from lendflow.domains.banker import decision, pricing, scoring
+from lendflow.domains.banker import appraisals, decision, pricing, scoring
 from lendflow.domains.banker.enums import AutoOutcome
 from lendflow.domains.loan.enums import ContractStatus
 from lendflow.models.banker_application import BankerApplication
@@ -124,6 +124,16 @@ async def _assess(session: AsyncSession, application: BankerApplication) -> None
         outcome.outcome.value,
     )
 
+    audit.record(
+        session,
+        audit.APPLICATION,
+        application.id,
+        "ASSESSED",
+        from_status=application.status,
+        to_status=outcome.outcome.value,
+        reason=", ".join(outcome.reason_codes),
+    )
+
     if outcome.outcome == AutoOutcome.AUTO_REJECTED:
         await _reject(session, application, outcome.reason_codes[0], "Automatic decision")
     elif outcome.outcome == AutoOutcome.AUTO_APPROVED:
@@ -139,6 +149,7 @@ async def _assess(session: AsyncSession, application: BankerApplication) -> None
     else:
         application.status = "MANUAL_REVIEW"
         session.add(application)
+        await appraisals.open_job(session, application)
 
 
 async def _approve(
@@ -174,6 +185,14 @@ async def _approve(
         _decided_payload(
             application, "APPROVED", amount, term_months, rate, None, decided_by, level
         ),
+    )
+    audit.record(
+        session,
+        audit.APPLICATION,
+        application.id,
+        "APPROVED",
+        to_status=application.status,
+        reason="Automatic approval",
     )
     log.info(
         "application approved applicationId=%s amount=%d rate=%s", application.id, amount, rate
@@ -212,6 +231,14 @@ async def _reject(
             "SYSTEM",
         ),
     )
+    audit.record(
+        session,
+        audit.APPLICATION,
+        application.id,
+        "REJECTED",
+        to_status=application.status,
+        reason=f"{note}: {reason_code}",
+    )
 
 
 def _decided_payload(
@@ -248,5 +275,16 @@ async def withdrawn(session: AsyncSession, application_id: str) -> None:
     application = await session.get(BankerApplication, application_id)
     if application is None or application.status == "APPROVED":
         return
+    previous = application.status
     application.status = "WITHDRAWN"
     session.add(application)
+    await appraisals.cancel_for(session, application)
+    audit.record(
+        session,
+        audit.APPLICATION,
+        application.id,
+        "WITHDRAWN",
+        from_status=previous,
+        to_status=application.status,
+        reason="Withdrawn by the customer",
+    )

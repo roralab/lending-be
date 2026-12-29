@@ -16,6 +16,17 @@ class ContractStatus(StrEnum):
     EXPIRED = "EXPIRED"
 
 
+class PledgeStatus(StrEnum):
+    """Where the security over a collateral stands (design section 7.4)."""
+
+    APPRAISED = "APPRAISED"
+    PENDING_PLEDGE = "PENDING_PLEDGE"
+    PLEDGED = "PLEDGED"
+    RELEASED = "RELEASED"
+    REJECTED = "REJECTED"
+    EXPIRED = "EXPIRED"
+
+
 class OrderStatus(StrEnum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"

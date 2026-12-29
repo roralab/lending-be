@@ -8,7 +8,7 @@ monolith: the current date is cached in the module after being loaded from `syst
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +31,7 @@ async def init(session: AsyncSession) -> date:
     if row is not None:
         _cached = date.fromisoformat(row.value)
     else:
-        start = get_settings().business_date_initial or _today_in_zone()
+        start = get_settings().business_date_initial or calendar_today()
         session.add(SystemConfig(key=KEY, value=start.isoformat()))
         await session.commit()
         _cached = start
@@ -40,7 +40,27 @@ async def init(session: AsyncSession) -> date:
 
 
 def today() -> date:
-    return _cached if _cached is not None else _today_in_zone()
+    return _cached if _cached is not None else calendar_today()
+
+
+def calendar_today() -> date:
+    """The real date where the bank is. Only the daily clock compares the two."""
+    return datetime.now(ZONE).date()
+
+
+async def lock(session: AsyncSession) -> SystemConfig:
+    """The stored date, held until the transaction ends so only one process can move it."""
+    row = await session.get(SystemConfig, KEY, with_for_update=True)
+    if row is None:
+        row = SystemConfig(key=KEY, value=today().isoformat())
+        session.add(row)
+    return row
+
+
+def remember(current: date) -> None:
+    """Make ``current`` the date this process answers with."""
+    global _cached
+    _cached = current
 
 
 async def apply(session: AsyncSession, new_date: date) -> bool:
@@ -64,9 +84,3 @@ async def apply(session: AsyncSession, new_date: date) -> bool:
 def _reset_cache_for_tests() -> None:
     global _cached
     _cached = None
-
-
-def _today_in_zone() -> date:
-    from datetime import datetime
-
-    return datetime.now(ZONE).date()

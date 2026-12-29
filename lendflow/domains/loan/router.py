@@ -18,9 +18,10 @@ from lendflow.core.security import CurrentUser, Principal, Roles, require_roles
 from lendflow.domains.customer.deps import current_customer
 from lendflow.domains.customer.schemas import OtpChallengeView
 from lendflow.domains.loan import contracts as contract_service
-from lendflow.domains.loan import disbursement, eod, repayment, views
+from lendflow.domains.loan import disbursement, eod, pledges, repayment, views
 from lendflow.domains.loan.enums import PaymentType
 from lendflow.domains.loan.schemas import (
+    CollateralView,
     ContractDetail,
     ContractSummary,
     ContractView,
@@ -31,6 +32,7 @@ from lendflow.domains.loan.schemas import (
     OpsPaymentView,
     OrderView,
     PaymentRequest,
+    PledgeRequest,
     RejectRequest,
     SettlementQuote,
     SignRequest,
@@ -174,8 +176,10 @@ async def record_payment(
         requested=body.amount,
         source="OPS",
         recorded_by=ops.subject,
+        roles=ops.roles,
+        note=body.note,
     )
-    return views.ops_payment(payment)
+    return await views.ops_payment(session, payment)
 
 
 @router.post("/api/contracts/{contract_no}/settle")
@@ -186,8 +190,46 @@ async def settle(contract_no: str, session: SessionDep, ops: OpsUser) -> OpsPaym
         payment_type=PaymentType.SETTLEMENT,
         source="OPS",
         recorded_by=ops.subject,
+        roles=ops.roles,
     )
-    return views.ops_payment(payment)
+    return await views.ops_payment(session, payment)
+
+
+@router.get("/api/pledges")
+async def awaiting_pledges(session: SessionDep, _: OpsUser) -> list[CollateralView]:
+    return [await views.ops_collateral(session, row) for row in await pledges.awaiting(session)]
+
+
+@router.post("/api/contracts/{contract_no}/collateral/pledge")
+async def register_pledge(
+    contract_no: str, body: PledgeRequest, session: SessionDep, maker: OpsMaker
+) -> CollateralView:
+    pledge = await pledges.register(
+        session,
+        contract_no,
+        registration_no=body.registration_no,
+        registered_on=body.registered_on,
+        note=body.note,
+        maker=maker.subject,
+        roles=maker.roles,
+    )
+    return await views.ops_collateral(session, pledge)
+
+
+@router.post("/api/pledges/{collateral_id}/confirm")
+async def confirm_pledge(
+    collateral_id: str, session: SessionDep, checker: OpsChecker
+) -> CollateralView:
+    pledge = await pledges.confirm(session, collateral_id, checker.subject, checker.roles)
+    return await views.ops_collateral(session, pledge)
+
+
+@router.post("/api/contracts/{contract_no}/collateral/release")
+async def release_collateral(
+    contract_no: str, session: SessionDep, maker: OpsMaker
+) -> CollateralView:
+    pledge = await pledges.release(session, contract_no, maker.subject, maker.roles)
+    return await views.ops_collateral(session, pledge)
 
 
 @router.get("/api/eod-runs")

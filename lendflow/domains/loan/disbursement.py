@@ -1,7 +1,7 @@
 """Disbursement under maker-checker control (design sections 6.8 and 7.3, event 11).
 
 Ported from the Java ``DisbursementService``. The checker can never be the maker; a secured loan
-needs its collateral pledged first (that pledge flow lands in Phase 5).
+needs its collateral pledged first (see ``pledges``).
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from lendflow.core.errors import ApiException
 from lendflow.core.faults import FaultKeys, faults
 from lendflow.core.ids import next_id
 from lendflow.domains.loan import calculator, contracts, events
-from lendflow.domains.loan.enums import ContractStatus, OrderStatus
-from lendflow.models.collateral import Collateral
+from lendflow.domains.loan.enums import ContractStatus, OrderStatus, PledgeStatus
+from lendflow.models.collateral_pledge import CollateralPledge
 from lendflow.models.contract import Contract
 from lendflow.models.disbursement import DisbursementOrder
 from lendflow.models.schedule_item import ScheduleItem
@@ -40,13 +40,13 @@ async def pending(session: AsyncSession) -> list[DisbursementOrder]:
 async def _require_collateral_pledged(session: AsyncSession, contract: Contract) -> None:
     if contract.collateral_id is None or faults.enabled(FaultKeys.DISBURSE_BEFORE_PLEDGE):
         return
-    collateral = await session.get(Collateral, contract.collateral_id)
-    if collateral is None or collateral.status != "PLEDGED":
+    pledge = await session.get(CollateralPledge, contract.collateral_id)
+    if pledge is None or pledge.status != PledgeStatus.PLEDGED:
         raise ApiException(
             409,
             "COLLATERAL_NOT_PLEDGED",
             "Register the collateral before disbursement.",
-            details={"collateralStatus": collateral.status if collateral else "UNKNOWN"},
+            details={"collateralStatus": pledge.status if pledge else "UNKNOWN"},
         )
 
 

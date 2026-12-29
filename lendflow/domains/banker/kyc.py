@@ -13,11 +13,12 @@ from typing import Any
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from lendflow.core import businessdate
+from lendflow.core import audit, businessdate
 from lendflow.core.errors import ApiException
 from lendflow.core.events import Correlation, publish
 from lendflow.core.events import types as event_types
 from lendflow.core.ids import next_id
+from lendflow.core.security import Roles
 from lendflow.domains.banker.enums import CaseStatus, DocReviewVerdict, Priority
 from lendflow.models.kyc_case import KycCase
 
@@ -109,6 +110,17 @@ async def queue(session: AsyncSession, status: str | None, priority: str | None)
     if priority:
         query = query.where(KycCase.priority == priority)
     rows = (await session.exec(query.order_by(col(KycCase.submitted_at)))).all()
+    return list(rows)
+
+
+async def for_customer(session: AsyncSession, customer_id: str) -> list[KycCase]:
+    rows = (
+        await session.exec(
+            select(KycCase)
+            .where(KycCase.customer_id == customer_id)
+            .order_by(col(KycCase.submitted_at).desc())
+        )
+    ).all()
     return list(rows)
 
 
@@ -229,6 +241,7 @@ async def decide(
 
 
 async def _apply_decision(session: AsyncSession, case: KycCase, decision: dict[str, Any]) -> None:
+    previous = case.status
     case.decision = decision
     case.decided_at = datetime.now(UTC)
     case.assignee = decision.get("decidedBy")
@@ -238,6 +251,18 @@ async def _apply_decision(session: AsyncSession, case: KycCase, decision: dict[s
     else:
         case.status = CaseStatus.DECIDED
     session.add(case)
+    actor = decision.get("decidedBy") or audit.SYSTEM
+    audit.record(
+        session,
+        audit.KYC_CASE,
+        case.id,
+        decision["decision"],
+        actor=actor,
+        roles=None if actor == audit.SYSTEM else [Roles.KYC_OFFICER],
+        from_status=previous,
+        to_status=case.status,
+        reason=decision.get("note") or decision.get("reasonCode"),
+    )
 
     payload: dict[str, Any] = {
         "customerId": case.customer_id,

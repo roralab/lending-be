@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     # wakes a suspended Neon database, so keep it well above Neon's 5 minute suspend delay.
     events_idle_poll_seconds: float = Field(default=3600, gt=0)
 
+    # The business date moves with the calendar and the end of day runs for each new date. Turn it
+    # off to hold the date still, as the tests do.
+    business_date_follows_clock: bool = True
+
     # Test lab
     test_lab_enabled: bool = True
 
